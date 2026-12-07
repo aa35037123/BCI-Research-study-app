@@ -1,0 +1,281 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView,
+  StyleSheet, Text, TextInput, useWindowDimensions, View,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { Feather } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
+import { API_URL, ApiError, Community, Dashboard, request, Task } from './src/api';
+
+const C = { ink: '#24223C', muted: '#716E83', purple: '#6450B4', pale: '#EEEAF9', bg: '#F7F6FA', line: '#E7E4EE', green: '#28705D', greenPale: '#EAF4EF', white: '#FFFFFF', red: '#A63243' };
+type IconName = React.ComponentProps<typeof Feather>['name'];
+type Tab = 'Overview' | 'My tasks' | 'My results' | 'Community';
+type Dialog = 'briefing' | 'survey' | 'upload' | 'consent' | 'withdraw' | null;
+const nav: { title: Tab; icon: IconName }[] = [{ title: 'Overview', icon: 'grid' }, { title: 'My tasks', icon: 'check-square' }, { title: 'My results', icon: 'bar-chart-2' }, { title: 'Community', icon: 'users' }];
+const date = (value: string) => new Date(value.length === 10 ? value + 'T12:00:00Z' : value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+function Icon({ name, color = C.purple, size = 20 }: { name: IconName; color?: string; size?: number }) {
+  return <Feather name={name} color={color} size={size} accessible={false} />;
+}
+function Button({ title, onPress, secondary = false, disabled = false, loading = false, icon }: { title: string; onPress: () => void; secondary?: boolean; disabled?: boolean; loading?: boolean; icon?: IconName }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: disabled || loading, busy: loading }} disabled={disabled || loading} onPress={onPress} style={({ pressed }) => [s.button, secondary && s.buttonSecondary, (disabled || loading) && { opacity: .55 }, pressed && { opacity: .8 }]}>
+    {loading ? <ActivityIndicator color={secondary ? C.purple : C.white} size="small" /> : icon ? <Icon name={icon} size={17} color={secondary ? C.purple : C.white} /> : null}
+    <Text style={[s.buttonText, secondary && { color: C.purple }]}>{title}</Text>
+  </Pressable>;
+}
+function Brand({ small = false }: { small?: boolean }) {
+  return <View style={s.brand}><View style={s.brandMark} accessibilityElementsHidden><View style={[s.signal, { height: 13 }]} /><View style={[s.signal, { height: 24 }]} /><View style={[s.signal, { height: 18 }]} /></View>
+    <View><Text style={s.brandName}>motor<Text style={{ color: C.purple }}>study</Text></Text>{!small && <Text style={s.brandSub}>A little focus. A shared discovery.</Text>}</View></View>;
+}
+function Tag({ label, green = false }: { label: string; green?: boolean }) {
+  return <View style={[s.tag, green && { backgroundColor: C.greenPale }]}><View style={[s.dot, { backgroundColor: green ? C.green : C.purple }]} /><Text style={[s.tagText, green && { color: C.green }]}>{label}</Text></View>;
+}
+function SectionTitle({ title, eyebrow, detail }: { title: string; eyebrow?: string; detail?: string }) {
+  return <View style={{ gap: 7, marginBottom: 22 }}>{eyebrow && <Text style={s.eyebrow}>{eyebrow}</Text>}<Text accessibilityRole="header" style={s.sectionTitle}>{title}</Text>{detail && <Text style={s.body}>{detail}</Text>}</View>;
+}
+function Notice({ message, error = false, onDismiss }: { message: string; error?: boolean; onDismiss?: () => void }) {
+  return <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.notice, error && { backgroundColor: '#FFF0F1', borderColor: '#F0CDD1' }]}>
+    <Icon name={error ? 'alert-circle' : 'check-circle'} color={error ? C.red : C.green} size={19} /><Text style={[s.body, { flex: 1, color: error ? C.red : C.green }]}>{message}</Text>
+    {onDismiss && <Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={onDismiss} style={s.iconButton}><Icon name="x" size={18} color={error ? C.red : C.green} /></Pressable>}
+  </View>;
+}
+
+function Login({ onLogin, initialMessage }: { onLogin: (token: string) => void; initialMessage: string }) {
+  const { width } = useWindowDimensions();
+  const [id, setId] = useState('');
+  const [code, setCode] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(initialMessage);
+  async function login() {
+    if (!id.trim() || !code) { setError('Enter your participant ID and access code.'); return; }
+    setBusy(true); setError('');
+    try { const result = await request<{ token: string }>('/api/auth/login/', undefined, { participant_id: id.trim(), access_code: code }); onLogin(result.token); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <ScrollView contentContainerStyle={[s.loginPage, width < 800 && { padding: 24 }]} keyboardShouldPersistTaps="handled">
+    <View style={{ width: '100%', maxWidth: 1100 }}><Brand /><View style={[s.loginLayout, width < 800 && { flexDirection: 'column', gap: 32 }]}>
+      <View style={{ flex: 1, gap: 22 }}><Text style={s.eyebrow}>MOTOR IMAGERY · RESEARCH COMPANION</Text><Text accessibilityRole="header" style={[s.loginHeading, width < 800 && { fontSize: 40 }]}>Small steps.{'\n'}Shared progress.</Text><Text style={[s.body, { maxWidth: 420, fontSize: 17, lineHeight: 27 }]}>Your space to take part, reflect, and see how your contribution fits into the bigger picture.</Text>
+        {width >= 800 && <View style={s.orbitArt} accessible accessibilityLabel="Abstract illustration of a shared research community"><View style={s.orbitOuter} /><View style={s.orbitInner} /><View style={s.orbitCenter}><Icon name="activity" size={46} color={C.purple} /></View><View style={[s.orbitDot, { left: 48, top: 30 }]} /><View style={[s.orbitDot, { right: 60, bottom: 16, backgroundColor: '#A7CDB8' }]} /><Text style={s.artCaption}>INDIVIDUAL EXPERIENCES. COLLECTIVE INSIGHT.</Text></View>}
+      </View>
+      <View style={[s.loginCard, { flex: width >= 800 ? .85 : undefined }]}>
+        <Tag label="PARTICIPANT SPACE" /><Text accessibilityRole="header" style={[s.sectionTitle, { fontSize: 28, marginTop: 24 }]}>Welcome to the study</Text><Text style={[s.body, { marginTop: 10, marginBottom: 24 }]}>Sign in with your fictional participant ID and the private access code generated for you.</Text>
+        {error ? <Notice message={error} error /> : null}
+        <Text style={s.label}>Participant ID</Text><TextInput accessibilityLabel="Participant ID" style={s.input} placeholder="e.g. DEMO-001" value={id} onChangeText={setId} autoCapitalize="none" autoCorrect={false} maxLength={150} editable={!busy} returnKeyType="next" />
+        <Text style={s.label}>Access code</Text><View style={s.passwordRow}><TextInput accessibilityLabel="Access code" style={[s.input, { flex: 1, borderWidth: 0, marginBottom: 0 }]} placeholder="Your private demo access code" value={code} onChangeText={setCode} secureTextEntry={!visible} autoCapitalize="none" autoCorrect={false} maxLength={256} editable={!busy} onSubmitEditing={login} returnKeyType="go" />
+          <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide access code' : 'Show access code'} onPress={() => setVisible(!visible)} style={s.iconButton}><Icon name={visible ? 'eye-off' : 'eye'} color={C.muted} /></Pressable></View>
+        <Button title="Enter my study space" icon="arrow-right" onPress={login} loading={busy} />
+        <View style={[s.infoLine, { marginTop: 24 }]}><Icon name="lock" size={16} color={C.muted} /><Text style={[s.caption, { flex: 1 }]}>No real name, email, or phone number needed.</Text></View>
+        <View style={s.divider} /><Text style={s.caption}>First time here? Run the demo seed command and use one of its generated access codes.</Text>
+        <Pressable accessibilityRole="link" onPress={() => Linking.openURL(API_URL + '/admin/')} style={{ paddingVertical: 16, alignSelf: 'flex-start' }}><Text style={s.textLink}>Researcher sign in ↗</Text></Pressable>
+      </View>
+    </View><Text style={[s.caption, { marginTop: 38 }]}>PORTFOLIO DEMO · Fictional records only. Not approved for collecting research or health data.</Text></View>
+  </ScrollView>;
+}
+
+function CommunityPanel({ community, compact = false }: { community: Community; compact?: boolean }) {
+  const { width } = useWindowDimensions();
+  return <View style={[s.card, { gap: 18 }]}>
+    <View style={s.spaceBetween}><View style={s.infoLine}><View style={s.iconTile}><Icon name="users" /></View><View><Text style={s.eyebrow}>COMMUNITY · AGGREGATED</Text><Text accessibilityRole="header" style={[s.cardTitle, { marginTop: 5 }]}>A shared picture</Text></View></View><Icon name="shield" color={C.muted} /></View>
+    <Text style={s.body}>Small contributions, meaningful perspective. These summaries combine fictional study records and never show individual participants.</Text>
+    <View style={[s.metricGrid, width < 700 && { flexDirection: 'column' }]}>{community.metrics.map(metric => <View key={metric.key} style={[s.metricBox, { flex: 1 }]}>
+      <Text style={s.metricLabel}>{metric.label}</Text>
+      {metric.suppressed ? <Text style={[s.body, { marginTop: 14, marginBottom: 8 }]}>{metric.message}</Text> : <><Text style={s.metricValue}>{metric.value}%</Text><Text style={s.caption}>{metric.participant_count} participants contributing</Text></>}
+      <Text style={[s.tiny, { marginTop: 12 }]}>{date(metric.period.start)} – {date(metric.period.end)} · UTC</Text>
+    </View>)}</View>
+    <View style={s.infoLine}><Icon name="lock" size={15} color={C.muted} /><Text style={[s.caption, { flex: 1 }]}>Each summary needs at least {community.minimum_group_size} participants. Groups below that size stay private.</Text></View>
+    {!compact && <><View style={[s.divider, { marginVertical: 0 }]} /><Text style={s.caption}>{community.cohort}. Completion rates use this cohort as their denominator. ON1 accuracy uses the latest ON1 row per contributing participant, with equal weight. It is not a measure of clinical benefit or a comparison of individual performance.</Text></>}
+  </View>;
+}
+
+function TaskList({ data, onOpen, compact = false }: { data: Dashboard; onOpen: (dialog: Dialog) => void; compact?: boolean }) {
+  const disabled = ['invited', 'withdrawn'].includes(data.status);
+  const descriptions = { briefing: 'Get familiar with the thumb vs. pinkie task.', survey: 'A short check-in about your study experience.', upload: 'Add a fictional session_metrics.csv export.' };
+  const icons: Record<Task['code'], IconName> = { briefing: 'book-open', survey: 'edit-3', upload: 'upload-cloud' };
+  return <View style={[s.card, { gap: 5 }]}>
+    <View style={[s.spaceBetween, { marginBottom: 18 }]}><View><Text style={s.eyebrow}>PERSONAL · YOUR STUDY</Text><Text accessibilityRole="header" style={[s.cardTitle, { marginTop: 6 }]}>Your next steps</Text></View><Text style={s.caption}>{data.tasks.filter(t => !!t.completed_at).length} of {data.tasks.length} done</Text></View>
+    {data.tasks.map((task, i) => <View key={task.id} style={[s.taskRow, i < data.tasks.length - 1 && { borderBottomWidth: 1, borderColor: C.line }]}>
+      <View style={[s.taskIcon, task.completed_at && { backgroundColor: C.greenPale }]}><Icon name={task.completed_at ? 'check' : icons[task.code]} color={task.completed_at ? C.green : C.purple} size={20} /></View>
+      <View style={{ flex: 1, gap: 5 }}><Text style={s.taskTitle}>{task.title}</Text><Text style={s.caption}>{task.completed_at ? `Completed ${date(task.completed_at)}` : descriptions[task.code]}</Text>
+        {task.completed_at ? <Text style={[s.tiny, { color: C.green }]}>Completed</Text> : disabled ? <Text style={s.tiny}>{data.status === 'invited' ? 'Available after consent' : 'Unavailable after withdrawal'}</Text> : <Text style={[s.tiny, { color: C.purple }]}>Pending</Text>}
+      </View>
+      {(!task.completed_at || task.code === 'survey') && <Pressable accessibilityRole="button" accessibilityLabel={`${task.completed_at ? 'View' : 'Open'} ${task.title}`} disabled={disabled} onPress={() => onOpen(task.code)} style={[s.iconButton, disabled && { opacity: .3 }]}><Icon name="arrow-up-right" /></Pressable>}
+    </View>)}
+    {!compact && <Text style={[s.caption, { marginTop: 16 }]}>The survey and upload tasks are marked complete as soon as your submission is saved.</Text>}
+  </View>;
+}
+
+function PersonalResults({ data, onUpload, compact = false }: { data: Dashboard; onUpload: () => void; compact?: boolean }) {
+  return <View style={[s.card, { gap: 18 }]}>
+    <View style={s.spaceBetween}><View><Text style={s.eyebrow}>PERSONAL · ONLY YOU & RESEARCHERS</Text><Text accessibilityRole="header" style={[s.cardTitle, { marginTop: 6 }]}>Your experiment results</Text></View><Icon name="activity" /></View>
+    {!data.uploads.length ? <View style={s.empty}><View style={[s.iconTile, { width: 56, height: 56, borderRadius: 18 }]}><Icon name="bar-chart-2" size={26} /></View><Text style={[s.taskTitle, { marginTop: 15 }]}>Your first session starts here</Text><Text style={[s.body, { textAlign: 'center', marginTop: 8, marginBottom: 20 }]}>Once you upload a fictional export, your session summaries will appear here.</Text><Button title="Upload results" secondary icon="upload" onPress={onUpload} disabled={['invited', 'withdrawn'].includes(data.status)} /></View> : (compact ? data.uploads.slice(0, 1) : data.uploads).map(upload => <View key={upload.id} style={s.resultFile}>
+      <View style={s.infoLine}><Icon name="file-text" size={18} /><View style={{ flex: 1 }}><Text style={s.taskTitle}>{upload.session_id}</Text><Text style={s.caption}>{upload.original_name} · {(upload.size / 1024).toFixed(1)} KB</Text></View></View>
+      <Text style={[s.tiny, { marginVertical: 12 }]}>Uploaded {date(upload.created_at)} · CSV</Text>
+      {upload.summary.map(row => <View key={row.session} style={{ paddingVertical: 12, borderTopWidth: 1, borderColor: C.line, gap: 5 }}><View style={s.spaceBetween}><Text style={s.taskTitle}>{row.session === 'OFF_nested' ? 'OFF · training validation' : row.session + ' · held-out replay'}</Text><Text style={s.resultValue}>{pct(row.window_balanced_accuracy)}</Text></View><Text style={s.caption}>Window balanced accuracy · {row.n_trials} trials · {pct(row.window_coverage)} coverage</Text></View>)}
+    </View>)}
+    {data.uploads.length > 0 && <Text style={s.caption}>{compact ? 'Latest upload shown. ' : ''}These are synthetic demonstration results, not evidence of BCI performance. Balanced accuracy has a 50% chance reference; replay is not a new closed-loop experiment.</Text>}
+  </View>;
+}
+
+export default function App() {
+  return <SafeAreaProvider><SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}><StatusBar style="dark" /><StudyApp /></SafeAreaView></SafeAreaProvider>;
+}
+
+function StudyApp() {
+  const { width } = useWindowDimensions();
+  const wide = width >= 1000;
+  const [token, setToken] = useState<string>();
+  const activeToken = useRef<string | undefined>(undefined);
+  const [data, setData] = useState<Dashboard>();
+  const [tab, setTab] = useState<Tab>('Overview');
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [sessionMessage, setSessionMessage] = useState('');
+  const [focus, setFocus] = useState<number | null>(null);
+  const [comfort, setComfort] = useState<number | null>(null);
+  const [session, setSession] = useState('');
+  const [asset, setAsset] = useState<DocumentPicker.DocumentPickerAsset>();
+  const [synthetic, setSynthetic] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const handleError = useCallback((e: unknown) => {
+    if (e instanceof ApiError && e.status === 401) {
+      activeToken.current = undefined;
+      setToken(undefined); setData(undefined); setDialog(null); setError(''); setSuccess(''); setSessionMessage('Your session ended. Please sign in again.');
+    } else { setError((e as Error).message); }
+  }, []);
+  const load = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try { const result = await request<Dashboard>('/api/me/', token); if (activeToken.current === token) { setData(result); setError(''); } }
+    catch (e) { if (activeToken.current === token) handleError(e); }
+    finally { if (activeToken.current === token) setLoading(false); }
+  }, [token, handleError]);
+  useEffect(() => { void load(); }, [load]);
+
+  function open(next: Dialog) { setFormError(''); setConfirmed(false); setSynthetic(false); setAsset(undefined); setSession(''); setFocus(null); setComfort(null); setDialog(next); }
+  async function mutate(path: string, body: object | FormData, message: string) {
+    setBusy(true); setFormError(''); setError(''); setSuccess('');
+    try { await request(path, token, body); setDialog(null); setSuccess(message); await load(); }
+    catch (e) { if (e instanceof ApiError && e.status === 401) handleError(e); else setFormError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function logout() {
+    setBusy(true);
+    try { await request('/api/auth/logout/', token, {}); activeToken.current = undefined; setToken(undefined); setData(undefined); setTab('Overview'); setSuccess(''); setError(''); setSessionMessage(''); }
+    catch (e) { handleError(e); }
+    finally { setBusy(false); }
+  }
+  async function pickFile() {
+    setFormError('');
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'application/csv', 'application/vnd.ms-excel', 'text/plain'], copyToCacheDirectory: true });
+      if (!picked.canceled) {
+        const file = picked.assets[0];
+        if (!file.name.toLowerCase().endsWith('.csv')) { setFormError('Choose a CSV session_metrics export.'); return; }
+        if (file.size && data && file.size > data.upload_limit_bytes) { setFormError(`Choose a file smaller than ${(data.upload_limit_bytes / 1024 / 1024).toFixed(1)} MB.`); return; }
+        setAsset(file);
+      }
+    } catch { setFormError('Could not open the file picker. Please try again.'); }
+  }
+  async function upload() {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(session)) { setFormError('Enter a session ID using 1–64 letters, numbers, hyphens, or underscores.'); return; }
+    if (!asset) { setFormError('Choose a CSV file first.'); return; }
+    if (!synthetic) { setFormError('Confirm that the file contains fictional demo data only.'); return; }
+    const form = new FormData(); form.append('session_id', session); form.append('synthetic_only', 'true');
+    if (Platform.OS === 'web' && asset.file) form.append('file', asset.file, asset.name);
+    else form.append('file', { uri: asset.uri, name: asset.name, type: 'text/csv' } as unknown as Blob);
+    await mutate('/api/me/uploads/', form, `Upload confirmed. ${asset.name} was saved for session ${session}.`);
+  }
+
+  if (!token) return <Login initialMessage={sessionMessage} onLogin={value => { activeToken.current = value; setData(undefined); setError(''); setSuccess(''); setToken(value); setTab('Overview'); }} />;
+  const done = data?.tasks.filter(t => !!t.completed_at).length || 0;
+  const percent = data?.tasks.length ? Math.round(100 * done / data.tasks.length) : 0;
+
+  const navigation = <>{nav.map(item => <Pressable key={item.title} accessibilityRole="tab" accessibilityState={{ selected: tab === item.title }} accessibilityLabel={item.title} onPress={() => setTab(item.title)} style={({ pressed }) => [wide ? s.navItem : s.mobileNavItem, tab === item.title && (wide ? s.navSelected : { backgroundColor: C.pale }), pressed && { opacity: .65 }]}><Icon name={item.icon} color={tab === item.title ? C.purple : C.muted} size={wide ? 19 : 21} /><Text style={[wide ? s.navText : s.mobileNavText, tab === item.title && { color: C.purple, fontWeight: '700' }]}>{item.title}</Text>{wide && tab === item.title && <View style={[s.dot, { marginLeft: 'auto', backgroundColor: C.purple }]} />}</Pressable>)}</>;
+
+  return <View style={{ flex: 1, flexDirection: wide ? 'row' : 'column' }}>
+    {wide && <View style={s.sidebar}><Brand /><Text style={[s.eyebrow, { marginTop: 52, marginBottom: 16, paddingLeft: 12 }]}>YOUR STUDY SPACE</Text><View accessibilityRole="tablist" style={{ gap: 7 }}>{navigation}</View><View style={{ flex: 1 }} /><View style={s.sidebarNote}><Icon name="feather" /><Text style={[s.taskTitle, { marginTop: 12 }]}>Every step counts.</Text><Text style={[s.caption, { marginTop: 7 }]}>Explore the task. Share your experience. See the bigger picture.</Text></View><Pressable accessibilityRole="link" onPress={() => Linking.openURL(API_URL + '/admin/')} style={s.navItem}><Icon name="external-link" size={17} color={C.muted} /><Text style={s.caption}>Researcher desk</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={logout} style={s.navItem}><Icon name="log-out" size={17} color={C.muted} /><Text style={s.caption}>Sign out</Text></Pressable><Text style={[s.tiny, { padding: 12 }]}>PORTFOLIO DEMO · v1.0</Text></View>}
+    <View style={{ flex: 1 }}>
+      <View style={[s.topbar, !wide && { paddingHorizontal: 20 }]}>{wide ? <View style={s.infoLine}><Text style={s.caption}>Motor imagery study</Text><Icon name="chevron-right" color={C.muted} size={14} /><Text style={[s.caption, { color: C.ink }]}>{tab}</Text></View> : <Brand small />}
+        <View style={s.infoLine}>{wide && <Text style={s.caption}>Private participant space</Text>}<View style={s.avatar}><Text style={s.avatarText}>{data?.participant_id.slice(-3) || '·'}</Text></View>{!wide && <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={logout} style={s.iconButton}><Icon name="log-out" color={C.muted} size={19} /></Pressable>}</View>
+      </View>
+      <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.content, !wide && { padding: 20 }]} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.purple} />}>
+        <View style={{ width: '100%', maxWidth: 1120, alignSelf: 'center', gap: 24 }}>
+          {error ? <Notice message={error} error onDismiss={() => setError('')} /> : null}
+          {success ? <Notice message={success} onDismiss={() => setSuccess('')} /> : null}
+          {!data ? <View style={s.loading}><ActivityIndicator color={C.purple} /><Text style={s.body}>{loading ? 'Opening your study space…' : 'Your study space could not be loaded.'}</Text>{!loading && <Button title="Try again" onPress={load} />}</View> : <>
+            <View style={s.spaceBetween}><View style={{ flex: 1, gap: 10 }}><Text style={s.eyebrow}>PARTICIPANT {data.participant_id}</Text><Text accessibilityRole="header" style={[s.pageTitle, !wide && { fontSize: 31 }]}>{tab === 'Overview' ? 'Your progress, in focus.' : tab === 'My tasks' ? 'One step at a time.' : tab === 'My results' ? 'Your part of the picture.' : 'Progress we share.'}</Text><Text style={s.body}>{tab === 'Overview' ? 'A clear view of your study, and the community around it.' : tab === 'My tasks' ? 'Everything you need to take part, in one place.' : tab === 'My results' ? 'Your sessions and experiment summaries. Visible to you and researchers.' : 'A collective view, with individual experiences kept private.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh study data" onPress={load} disabled={loading} style={[s.iconButton, { alignSelf: 'flex-start' }]}>{loading ? <ActivityIndicator color={C.purple} size="small" /> : <Icon name="refresh-cw" color={C.muted} size={18} />}</Pressable></View>
+            {data.status === 'invited' && <View style={[s.card, { gap: 16, backgroundColor: C.pale }]}><Text style={s.cardTitle}>An invitation to explore</Text><Text style={s.body}>Review the demo participation statement before starting your tasks. This is a fictional study, with synthetic data only.</Text><Button title="Review participation statement" onPress={() => open('consent')} /></View>}
+            {data.status === 'withdrawn' && <Notice message="You have withdrawn. Your tasks are closed and your records are excluded from community summaries. Your personal records remain available to you and researchers." />}
+            {tab === 'Overview' && <>
+              <View style={[s.progressCard, !wide && { padding: 24 }]}>
+                <View style={[s.spaceBetween, { flexWrap: 'wrap', gap: 24 }]}><View style={{ flex: 1, minWidth: 180, gap: 14 }}><Tag label={data.status.toUpperCase()} green={['active', 'completed'].includes(data.status)} /><Text accessibilityRole="header" style={s.progressTitle}>{data.status === 'completed' ? 'All steps complete. Thank you.' : data.status === 'withdrawn' ? 'Your participation is paused.' : 'A small step toward a bigger picture.'}</Text><Text style={s.body}>{data.status === 'completed' ? 'Your fictional contributions are saved in your study space.' : `${done} of ${data.tasks.length} study tasks complete. Your progress is saved as you go.`}</Text></View>
+                  <View style={s.progressNumber}><Text style={s.progressPercent}>{percent}<Text style={{ fontSize: 24 }}>%</Text></Text><Text style={s.caption}>study tasks complete</Text></View></View>
+                <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: percent }} accessibilityLabel="Study task completion" style={s.progressTrack}><View style={[s.progressFill, { width: `${percent}%` }]} /></View><View style={s.spaceBetween}><Text style={s.tiny}>YOUR PERSONAL PROGRESS</Text><Text style={s.tiny}>{done} / {data.tasks.length} TASKS</Text></View>
+              </View>
+              <View style={[s.overviewColumns, width < 1150 && { flexDirection: 'column' }]}><View style={{ flex: 1.1 }}><TaskList data={data} onOpen={open} compact /></View><View style={{ flex: 1 }}><PersonalResults data={data} onUpload={() => open('upload')} compact /></View></View>
+              <CommunityPanel community={data.community} compact />
+            </>}
+            {tab === 'My tasks' && <><TaskList data={data} onOpen={open} /><View style={[s.card, { gap: 14 }]}><Text style={s.cardTitle}>Your participation, your choice</Text><Text style={s.body}>Study status: {data.status}. Withdrawal closes submissions and removes your contribution from community summaries. Existing records remain in the demo database; withdrawal is not deletion.</Text><Button title="Withdraw from demo study" secondary disabled={data.status === 'withdrawn'} onPress={() => open('withdraw')} /></View></>}
+            {tab === 'My results' && <><View style={s.infoLine}><Tag label={`${data.uploads.length} UPLOAD${data.uploads.length === 1 ? '' : 'S'}`} /><View style={{ flex: 1 }} /><Button title="Upload results" icon="upload" onPress={() => open('upload')} disabled={['invited', 'withdrawn'].includes(data.status)} /></View><PersonalResults data={data} onUpload={() => open('upload')} />{data.survey && <View style={s.card}><SectionTitle title="Your survey response" eyebrow="PERSONAL · COMPLETED" detail={`Submitted ${date(data.survey.submitted_at)}`} /><Text style={s.body}>Focus: {data.survey.focus} / 5 · Task comfort: {data.survey.comfort} / 5</Text></View>}</>}
+            {tab === 'Community' && <CommunityPanel community={data.community} />}
+            <View style={[s.infoLine, { alignItems: 'flex-start', marginBottom: 8 }]}><Icon name="shield" color={C.muted} size={15} /><Text style={[s.tiny, { flex: 1 }]}>Synthetic data only · Portfolio demonstration · Not approved for collecting real research or health data.</Text></View>
+          </>}
+        </View>
+      </ScrollView>
+      {!wide && <View accessibilityRole="tablist" style={s.mobileNav}>{navigation}</View>}
+    </View>
+
+    <Modal visible={dialog !== null} animationType="fade" transparent onRequestClose={() => !busy && setDialog(null)}>
+      <View style={s.modalBackdrop}><View accessibilityViewIsModal style={[s.modalCard, { maxHeight: '90%' }]}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: width < 600 ? 24 : 32, gap: 18 }}>
+        <View style={s.spaceBetween}><Tag label="PERSONAL · YOUR STUDY" /><Pressable accessibilityRole="button" accessibilityLabel="Close dialog" disabled={busy} onPress={() => setDialog(null)} style={s.iconButton}><Icon name="x" color={C.muted} /></Pressable></View>
+        {formError ? <Notice message={formError} error /> : null}
+        {dialog === 'consent' && <><SectionTitle title="Before you begin" detail="Demo participation statement" /><Text style={s.body}>This portfolio app simulates a motor-imagery study. It is not an approved research study. Use fictional participant details and synthetic experiment files only.</Text><Text style={s.body}>Researchers can review your demo status, task completion, survey answers, and uploaded files. The community sees only aggregated summaries when the configured group threshold is met. You may withdraw at any time; records remain stored for demo review.</Text><Checkbox checked={confirmed} onPress={() => setConfirmed(!confirmed)} label="I understand this is a fictional demo and agree to participate using synthetic data only." /><Button title="Agree and continue" disabled={!confirmed} loading={busy} onPress={() => mutate('/api/me/consent/', { agree: true }, 'Participation confirmed. Your study tasks are ready.')} /></>}
+        {dialog === 'briefing' && <><SectionTitle title="A moment to get familiar" detail="Thumb vs. pinkie motor imagery" /><Text style={s.body}>In the original BCI project, the task is to imagine flexing the right thumb or pinkie. EEG is processed into features, then a frozen classifier estimates the intended finger. A replay shows how its controller would respond.</Text><Text style={s.body}>This companion app does not run the classifier or collect EEG. Explore the tasks, answer the two-question survey, and upload a synthetic CSV in the existing session_metrics format.</Text><Text style={s.body}>Your completion is saved to your personal record. Community summaries combine records from a sufficiently large group.</Text><Button title="Mark briefing complete" loading={busy} onPress={() => { const task = data?.tasks.find(t => t.code === 'briefing'); if (task) void mutate(`/api/me/tasks/${task.id}/complete/`, {}, 'Briefing completed.'); }} /></>}
+        {dialog === 'survey' && <><SectionTitle title={data?.survey ? 'Your study check-in' : 'A quick study check-in'} detail={data?.survey ? 'Your saved response, visible to you and researchers.' : 'Two questions about your fictional task experience. Both are required.'} />
+          <Scale title="How focused did you feel during imagery?" low="Not focused" high="Very focused" value={data?.survey?.focus ?? focus} onChange={setFocus} disabled={busy || !!data?.survey} />
+          <Scale title="How comfortable was the task?" low="Not comfortable" high="Very comfortable" value={data?.survey?.comfort ?? comfort} onChange={setComfort} disabled={busy || !!data?.survey} />
+          {data?.survey ? <Tag label={`COMPLETED ${date(data.survey.submitted_at)}`} green /> : <Button title="Submit survey" loading={busy} onPress={() => { if (!focus || !comfort) { setFormError('Choose a response for both questions.'); return; } void mutate('/api/me/survey/', { focus, comfort }, 'Survey submitted. Thank you for sharing your experience.'); }} />}</>}
+        {dialog === 'upload' && <><SectionTitle title="Add your experiment results" detail="Upload a fictional session_metrics.csv export from the BCI workflow." /><Text style={s.body}>The subject in every row must be {data?.participant_id}. Accepted sessions: OFF_nested, ON1, ON2. CSV only, up to {((data?.upload_limit_bytes || 2097152) / 1024 / 1024).toFixed(1)} MB. Do not upload original study records, raw EEG, or model files.</Text><View><Text style={s.label}>Session ID</Text><TextInput accessibilityLabel="Session ID" placeholder="e.g. demo-session-01" value={session} onChangeText={setSession} style={s.input} maxLength={64} autoCapitalize="none" autoCorrect={false} editable={!busy} /><Text style={s.caption}>A unique label for this upload. Letters, numbers, hyphens, and underscores.</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Choose CSV file" disabled={busy} onPress={pickFile} style={s.filePicker}><Icon name={asset ? 'file-text' : 'upload-cloud'} size={28} /><Text style={[s.taskTitle, { textAlign: 'center' }]}>{asset ? asset.name : 'Choose a CSV file'}</Text><Text style={s.caption}>{asset ? 'Tap to choose a different file' : 'Your file stays in private study storage'}</Text></Pressable>
+          <Text style={s.caption}>A fictional example for DEMO-001 is included at examples/fictional-session_metrics.csv.</Text><Checkbox checked={synthetic} onPress={() => setSynthetic(!synthetic)} label="This file contains fictional demo data only." /><Button title="Upload experiment results" icon="upload" onPress={upload} loading={busy} />
+        </>}
+        {dialog === 'withdraw' && <><SectionTitle title="Withdraw from the demo?" /><Text style={s.body}>You will no longer be able to submit tasks, surveys, or files. Your contribution will be excluded from community summaries. You and the researchers will still be able to view your existing records.</Text><Checkbox checked={confirmed} onPress={() => setConfirmed(!confirmed)} label="I understand and want to withdraw from the demo study." /><Button title="Confirm withdrawal" disabled={!confirmed} loading={busy} onPress={() => mutate('/api/me/withdraw/', { confirm: true }, 'You have withdrawn from the demo study.')} /></>}
+      </ScrollView></View></View>
+    </Modal>
+  </View>;
+}
+
+function Checkbox({ checked, label, onPress }: { checked: boolean; label: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked }} onPress={onPress} style={[s.infoLine, { minHeight: 48, alignItems: 'flex-start', paddingVertical: 8 }]}><View style={[s.checkbox, checked && { backgroundColor: C.purple, borderColor: C.purple }]}>{checked && <Icon name="check" color={C.white} size={16} />}</View><Text style={[s.body, { flex: 1 }]}>{label}</Text></Pressable>;
+}
+function Scale({ title, low, high, value, onChange, disabled }: { title: string; low: string; high: string; value: number | null; onChange: (n: number) => void; disabled: boolean }) {
+  return <View style={{ gap: 12, marginBottom: 12 }}><Text style={s.taskTitle}>{title}</Text><View accessibilityRole="radiogroup" accessibilityLabel={title} style={{ flexDirection: 'row', gap: 10 }}>{[1, 2, 3, 4, 5].map(n => <Pressable key={n} accessibilityRole="radio" accessibilityLabel={`${title} ${n} of 5`} accessibilityState={{ checked: value === n, disabled }} disabled={disabled} onPress={() => onChange(n)} style={[s.scaleChoice, value === n && { backgroundColor: C.purple, borderColor: C.purple }]}><Text style={[s.taskTitle, value === n && { color: C.white }]}>{n}</Text></Pressable>)}</View><View style={s.spaceBetween}><Text style={s.tiny}>{low}</Text><Text style={s.tiny}>{high}</Text></View></View>;
+}
+
+const s = StyleSheet.create({
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 }, brandMark: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.pale, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 3 }, signal: { width: 3, borderRadius: 3, backgroundColor: C.purple }, brandName: { fontSize: 23, fontWeight: '800', letterSpacing: -.9, color: C.ink }, brandSub: { fontSize: 10, color: C.muted, marginTop: 4 },
+  sidebar: { width: 244, backgroundColor: C.white, borderRightWidth: 1, borderRightColor: C.line, paddingHorizontal: 22, paddingTop: 32, paddingBottom: 14 }, navItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 12, borderRadius: 10 }, navSelected: { backgroundColor: C.pale }, navText: { color: C.muted, fontSize: 14 }, sidebarNote: { backgroundColor: C.bg, padding: 18, borderRadius: 14, marginBottom: 22 },
+  topbar: { height: 80, backgroundColor: C.white, borderBottomWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 40 }, avatar: { width: 36, height: 36, borderRadius: 13, backgroundColor: C.pale, alignItems: 'center', justifyContent: 'center' }, avatarText: { fontSize: 11, fontWeight: '700', color: C.purple }, content: { padding: 40, paddingTop: 36, paddingBottom: 32 },
+  pageTitle: { fontSize: 36, fontWeight: '700', color: C.ink, letterSpacing: -1.2, lineHeight: 43 }, eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.25, color: C.muted }, body: { fontSize: 14, lineHeight: 23, color: C.muted }, caption: { fontSize: 12, lineHeight: 19, color: C.muted }, tiny: { fontSize: 10, lineHeight: 17, color: C.muted }, cardTitle: { fontSize: 19, fontWeight: '700', letterSpacing: -.4, color: C.ink }, sectionTitle: { fontSize: 25, fontWeight: '700', letterSpacing: -.6, color: C.ink },
+  card: { backgroundColor: C.white, borderRadius: 18, padding: 26, borderWidth: 1, borderColor: C.line }, spaceBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }, infoLine: { flexDirection: 'row', alignItems: 'center', gap: 10 }, divider: { height: 1, backgroundColor: C.line, marginVertical: 22 }, iconTile: { height: 42, width: 42, borderRadius: 13, backgroundColor: C.pale, alignItems: 'center', justifyContent: 'center' }, iconButton: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  tag: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.pale, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 }, tagText: { fontSize: 9, fontWeight: '700', color: C.purple, letterSpacing: .8 }, dot: { width: 5, height: 5, borderRadius: 5 },
+  progressCard: { padding: 30, borderRadius: 19, backgroundColor: '#EFECF8', borderWidth: 1, borderColor: '#E3DDEF', gap: 16 }, progressTitle: { fontSize: 24, lineHeight: 32, fontWeight: '600', color: C.ink, maxWidth: 440, letterSpacing: -.6 }, progressNumber: { justifyContent: 'center', alignItems: 'flex-end', minWidth: 150 }, progressPercent: { fontSize: 55, fontWeight: '500', color: C.purple, letterSpacing: -3 }, progressTrack: { height: 7, backgroundColor: '#DDD5EF', borderRadius: 8, marginTop: 7, overflow: 'hidden' }, progressFill: { height: '100%', backgroundColor: C.purple, borderRadius: 8 }, overviewColumns: { flexDirection: 'row', gap: 24 },
+  taskRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 19 }, taskIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }, taskTitle: { fontSize: 14, fontWeight: '600', color: C.ink, lineHeight: 21 },
+  empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }, resultFile: { padding: 18, borderWidth: 1, borderColor: C.line, borderRadius: 12 }, resultValue: { fontSize: 17, fontWeight: '700', color: C.purple },
+  metricGrid: { flexDirection: 'row', gap: 14 }, metricBox: { borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 18, backgroundColor: '#FDFCFE' }, metricLabel: { fontSize: 12, fontWeight: '500', color: C.muted, lineHeight: 19 }, metricValue: { fontSize: 33, fontWeight: '600', color: C.ink, letterSpacing: -1, marginTop: 14, marginBottom: 6 },
+  button: { minHeight: 48, borderRadius: 10, backgroundColor: C.purple, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 }, buttonSecondary: { backgroundColor: C.pale, borderWidth: 1, borderColor: '#DDD6F0' }, buttonText: { fontSize: 13, lineHeight: 20, fontWeight: '600', color: C.white, textAlign: 'center', flexShrink: 1 }, notice: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: C.greenPale, borderColor: '#CFE4D9', borderWidth: 1, borderRadius: 12 },
+  loginPage: { flexGrow: 1, padding: 52, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }, loginLayout: { flexDirection: 'row', alignItems: 'stretch', gap: 90, marginTop: 56 }, loginHeading: { fontSize: 56, fontWeight: '600', color: C.ink, letterSpacing: -2, lineHeight: 66 }, loginCard: { backgroundColor: C.white, borderRadius: 22, padding: 32, borderWidth: 1, borderColor: C.line, maxWidth: 480, width: '100%' }, label: { color: C.ink, fontWeight: '600', fontSize: 12, marginBottom: 9 }, input: { minHeight: 50, backgroundColor: '#FCFBFD', borderColor: C.line, borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, fontSize: 14, color: C.ink, marginBottom: 20 }, passwordRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: C.line, borderRadius: 9, marginBottom: 24, backgroundColor: '#FCFBFD' }, textLink: { fontSize: 12, fontWeight: '600', color: C.purple },
+  orbitArt: { height: 230, width: '100%', maxWidth: 400, justifyContent: 'center', alignItems: 'center', marginTop: 10 }, orbitOuter: { position: 'absolute', width: 280, height: 190, borderRadius: 150, borderWidth: 1, borderColor: '#DDD5ED', transform: [{ rotate: '-25deg' }] }, orbitInner: { position: 'absolute', width: 220, height: 140, borderRadius: 120, borderWidth: 1, borderColor: '#DDD5ED', transform: [{ rotate: '30deg' }] }, orbitCenter: { width: 94, height: 94, borderRadius: 47, backgroundColor: C.pale, alignItems: 'center', justifyContent: 'center' }, orbitDot: { position: 'absolute', width: 18, height: 18, backgroundColor: '#B9A8DC', borderRadius: 10 }, artCaption: { position: 'absolute', bottom: -10, fontSize: 9, letterSpacing: 1, color: C.muted },
+  loading: { alignItems: 'center', padding: 48, gap: 24 }, mobileNav: { flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 10, backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.line, gap: 4 }, mobileNavItem: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 10, gap: 5, paddingHorizontal: 2 }, mobileNavText: { fontSize: 10, color: C.muted },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(24,20,42,0.40)', alignItems: 'center', justifyContent: 'center', padding: 18 }, modalCard: { backgroundColor: C.white, width: '100%', maxWidth: 560, borderRadius: 22 }, checkbox: { width: 22, height: 22, borderRadius: 5, borderColor: '#A29AAF', borderWidth: 1, justifyContent: 'center', alignItems: 'center', marginTop: 1 }, scaleChoice: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: C.line, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }, filePicker: { borderWidth: 1, borderColor: '#B5A6D6', borderStyle: 'dashed', backgroundColor: '#F8F6FC', borderRadius: 12, padding: 26, gap: 10, alignItems: 'center', justifyContent: 'center', minHeight: 150 },
+});

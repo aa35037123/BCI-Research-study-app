@@ -1,0 +1,11 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Community-level aggregates only. {{ community.cohort }}. Minimum group size: {{ community.minimum_group_size }}.</p>
+<p>{{ community.period.start }} through {{ community.period.end }} (UTC).</p>
+<table><thead><tr><th>Measure</th><th>Result</th><th>Participants contributing</th></tr></thead><tbody>
+{% for metric in community.metrics %}
+<tr><th>{{ metric.label }}</th><td>{% if metric.suppressed %}{{ metric.message }}{% else %}{{ metric.value }}%{% endif %}</td><td>{{ metric.participant_count|default_if_none:"Suppressed" }}</td></tr>
+{% endfor %}
+</tbody></table>
+<p>ON1 uses each participant's latest uploaded ON1 result, weighted equally. These fictional values are not evidence of BCI performance.</p>
+{% endblock %}

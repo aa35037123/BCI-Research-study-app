@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.sqlite3
+private-media/
+staticfiles/
+node_modules/
+.expo/
+dist/
+web-build/
+coverage/
+test-results/
+playwright-report/
+.venv/
+__pycache__/

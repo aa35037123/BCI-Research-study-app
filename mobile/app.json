@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Motor Study",
+    "slug": "motor-study-companion",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.portfolio.motorstudy" },
+    "android": { "package": "com.portfolio.motorstudy", "edgeToEdgeEnabled": true },
+    "web": { "bundler": "metro", "name": "Motor Study · Participant space" },
+    "plugins": ["expo-document-picker"]
+  }
+}

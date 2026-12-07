@@ -1,0 +1,4 @@
+subject,session,window_balanced_accuracy,window_coverage,n_trials,evaluation,model
+DEMO-001,OFF_nested,0.52,0.99,180,OFF_nested,fictional-demo
+DEMO-001,ON1,0.54,0.98,100,heldout_ON1,fictional-demo
+DEMO-001,ON2,0.51,0.97,100,heldout_ON2,fictional-demo
