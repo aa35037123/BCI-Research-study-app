@@ -1,0 +1,5 @@
+[
+  { "key": "offline_day1", "label": "Offline Day 1" },
+  { "key": "online_day1", "label": "Online Day 1" },
+  { "key": "online_day2", "label": "Online Day 2" }
+]

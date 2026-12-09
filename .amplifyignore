@@ -1,0 +1,11 @@
+# Source uploads include only this companion app and its migrations.
+backend/
+deploy/aws/
+deploy/amplify/out/
+mobile/.amplify/
+mobile/test-results/
+.secrets/
+amplify.local.json
+*.zip
+*.pem
+*.key

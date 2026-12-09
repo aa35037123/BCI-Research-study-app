@@ -50,7 +50,7 @@ def package(destination, web_dir):
 
 
 if __name__ == '__main__':
-    env = {**os.environ, 'EXPO_PUBLIC_API_URL': '/', 'CI': '1'}
+    env = {**os.environ, 'EXPO_PUBLIC_API_URL': '/', 'EXPO_PUBLIC_WEBSITE_PREVIEW': 'false', 'CI': '1'}
     subprocess.run(['npm', 'run', 'export:web', '--', '--clear'], cwd=COMPANION / 'mobile', env=env, check=True)
     output = package(ROOT / 'out/motor-study-demo.zip', COMPANION / 'mobile/dist')
     print('Prepared:', output)

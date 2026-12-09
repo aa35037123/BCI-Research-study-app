@@ -1,0 +1,13 @@
+{
+  "name": "motor-study-amplify-preview",
+  "deploy": {
+    "install": "cd mobile && npm ci",
+    "build": "cd mobile && npm run build:amplify",
+    "output_directory": "mobile/.amplify"
+  },
+  "backend": {
+    "database": { "maxBackendCapacityUnits": 1, "backupRetentionDays": 1 },
+    "auth": { "appName": "Motor Study Demo", "emailAndPassword": { "enabled": true } }
+  },
+  "env": { "preview": {}, "production": {} }
+}

@@ -13,3 +13,7 @@ test-results/
 playwright-report/
 .venv/
 __pycache__/
+.amplify/
+.secrets/
+amplify.local.json
+deploy/amplify/out/

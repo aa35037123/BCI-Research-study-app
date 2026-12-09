@@ -1,0 +1,31 @@
+{
+  "project": "336064787891",
+  "profile": "motor-study-demo",
+  "region": "us-east-2",
+  "app": "motor-study-amplify-preview",
+  "environment": "preview",
+  "bucket": "motor-study-zips-336064787891-us-east-2-an",
+  "bucketNamespace": "account-regional",
+  "integrationName": "study_experiment_zips",
+  "versioning": "Enabled",
+  "encryption": "AES256",
+  "blockCustomerProvidedEncryptionKeys": true,
+  "httpsOnly": true,
+  "publicAccess": "blocked; retain S3 defaults",
+  "ownership": "BucketOwnerEnforced; retain S3 defaults",
+  "corsOrigins": [
+    "https://preview-vpxh--motor-study-amplify-preview.amplify.app"
+  ],
+  "corsMethods": [
+    "PUT",
+    "GET",
+    "HEAD"
+  ],
+  "abortIncompleteMultipartUploadsAfterDays": 1,
+  "maxArchiveBytes": 1073741824,
+  "logging": "Owner approved CloudWatch S3 access logs; KMS encryption; 7-day retention",
+  "billing": "Use the existing Free Plan; do not upgrade or enable paid overages",
+  "uploadFlow": "Direct signed PUT to staging, ETag-guarded validation and server-only copy to immutable experiments key",
+  "expireStagingAfterDays": 1,
+  "expireNoncurrentVersionsAfterDays": 1
+}

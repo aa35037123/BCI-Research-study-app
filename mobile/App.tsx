@@ -7,9 +7,18 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
-import { API_URL, ApiError, Community, Dashboard, request, Task } from './src/api';
+import { AMPLIFY_MODE, API_URL, ApiError, Community, Dashboard, ExperimentDay, request, Task } from './src/api';
+import { ExperimentTracker, EXPERIMENT_DAYS } from './src/ExperimentTracker';
+import { uploadExperimentZip } from './src/amplify';
+import { ResearcherDesk } from './src/ResearcherDesk';
+import { CommunityBoard } from './src/CommunityBoard';
+import { SURVEY_QUESTIONS, SurveyKey } from './src/survey';
 
 const C = { ink: '#24223C', muted: '#716E83', purple: '#6450B4', pale: '#EEEAF9', bg: '#F7F6FA', line: '#E7E4EE', green: '#28705D', greenPale: '#EAF4EF', white: '#FFFFFF', red: '#A63243' };
+const websitePreview = process.env.EXPO_PUBLIC_WEBSITE_PREVIEW === 'true';
+const showcaseId = process.env.EXPO_PUBLIC_SHOWCASE_PARTICIPANT_ID || '';
+const showcaseCode = process.env.EXPO_PUBLIC_SHOWCASE_ACCESS_CODE || '';
+const showcaseLogin = AMPLIFY_MODE && !websitePreview && !!showcaseId && !!showcaseCode;
 type IconName = React.ComponentProps<typeof Feather>['name'];
 type Tab = 'Overview' | 'My tasks' | 'My results' | 'Community';
 type Dialog = 'briefing' | 'survey' | 'upload' | 'consent' | 'withdraw' | null;
@@ -43,7 +52,7 @@ function Notice({ message, error = false, onDismiss }: { message: string; error?
   </View>;
 }
 
-function Login({ onLogin, initialMessage }: { onLogin: (token: string) => void; initialMessage: string }) {
+function Login({ onLogin, initialMessage }: { onLogin: (token: string, role?: string) => void; initialMessage: string }) {
   const { width } = useWindowDimensions();
   const [id, setId] = useState('');
   const [code, setCode] = useState('');
@@ -51,9 +60,10 @@ function Login({ onLogin, initialMessage }: { onLogin: (token: string) => void; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialMessage);
   async function login() {
+    if (websitePreview) return;
     if (!id.trim() || !code) { setError('Enter your participant ID and access code.'); return; }
     setBusy(true); setError('');
-    try { const result = await request<{ token: string }>('/api/auth/login/', undefined, { participant_id: id.trim(), access_code: code }); onLogin(result.token); }
+    try { const result = await request<{ token: string; role?: string }>('/api/auth/login/', undefined, { participant_id: id.trim(), access_code: code }); onLogin(result.token, result.role); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -63,15 +73,22 @@ function Login({ onLogin, initialMessage }: { onLogin: (token: string) => void; 
         {width >= 800 && <View style={s.orbitArt} accessible accessibilityLabel="Abstract illustration of a shared research community"><View style={s.orbitOuter} /><View style={s.orbitInner} /><View style={s.orbitCenter}><Icon name="activity" size={46} color={C.purple} /></View><View style={[s.orbitDot, { left: 48, top: 30 }]} /><View style={[s.orbitDot, { right: 60, bottom: 16, backgroundColor: '#A7CDB8' }]} /><Text style={s.artCaption}>INDIVIDUAL EXPERIENCES. COLLECTIVE INSIGHT.</Text></View>}
       </View>
       <View style={[s.loginCard, { flex: width >= 800 ? .85 : undefined }]}>
-        <Tag label="PARTICIPANT SPACE" /><Text accessibilityRole="header" style={[s.sectionTitle, { fontSize: 28, marginTop: 24 }]}>Welcome to the study</Text><Text style={[s.body, { marginTop: 10, marginBottom: 24 }]}>Sign in with your fictional participant ID and the private access code generated for you.</Text>
+        <Tag label="PARTICIPANT SPACE" /><Text accessibilityRole="header" style={[s.sectionTitle, { fontSize: 28, marginTop: 24 }]}>Welcome to the study</Text><Text style={[s.body, { marginTop: 10, marginBottom: 24 }]}>{showcaseLogin ? 'Explore the study with the public demo login below, or enter your own fictional participant credentials.' : 'Sign in with your fictional participant ID and the private access code generated for you.'}</Text>
         {error ? <Notice message={error} error /> : null}
-        <Text style={s.label}>Participant ID</Text><TextInput accessibilityLabel="Participant ID" style={s.input} placeholder="e.g. DEMO-001" value={id} onChangeText={setId} autoCapitalize="none" autoCorrect={false} maxLength={150} editable={!busy} returnKeyType="next" />
-        <Text style={s.label}>Access code</Text><View style={s.passwordRow}><TextInput accessibilityLabel="Access code" style={[s.input, { flex: 1, borderWidth: 0, marginBottom: 0 }]} placeholder="Your private demo access code" value={code} onChangeText={setCode} secureTextEntry={!visible} autoCapitalize="none" autoCorrect={false} maxLength={256} editable={!busy} onSubmitEditing={login} returnKeyType="go" />
+        {websitePreview && <View accessibilityLiveRegion="polite" style={[s.sidebarNote, { marginBottom: 24, gap: 8 }]}><Text style={s.taskTitle}>Website preview</Text><Text style={s.body}>The study server is not connected yet. Sign-in, surveys, uploads, and researcher access will be available after server setup.</Text></View>}
+        {showcaseLogin && <View style={[s.sidebarNote, { marginBottom: 24, gap: 12 }]}>
+          <Text accessibilityRole="header" style={s.taskTitle}>Try the public demo</Text>
+          <View style={{ gap: 6 }}><Text selectable style={s.body}>Participant ID: {showcaseId}</Text><Text selectable style={s.body}>Access code: {showcaseCode}</Text></View>
+          <Text style={s.caption}>Shared showcase account · Fictional records only. Anyone using this login can see its records and changes.</Text>
+          <Button title="Use demo login" secondary disabled={busy} onPress={() => { setId(showcaseId); setCode(showcaseCode); setError(''); }} />
+        </View>}
+        <Text style={s.label}>Participant ID</Text><TextInput accessibilityLabel="Participant ID" style={s.input} placeholder="e.g. DEMO-001" value={id} onChangeText={setId} autoCapitalize="none" autoCorrect={false} maxLength={150} editable={!busy && !websitePreview} returnKeyType="next" />
+        <Text style={s.label}>Access code</Text><View style={s.passwordRow}><TextInput accessibilityLabel="Access code" style={[s.input, { flex: 1, borderWidth: 0, marginBottom: 0 }]} placeholder="Your private demo access code" value={code} onChangeText={setCode} secureTextEntry={!visible} autoCapitalize="none" autoCorrect={false} maxLength={256} editable={!busy && !websitePreview} onSubmitEditing={login} returnKeyType="go" />
           <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide access code' : 'Show access code'} onPress={() => setVisible(!visible)} style={s.iconButton}><Icon name={visible ? 'eye-off' : 'eye'} color={C.muted} /></Pressable></View>
-        <Button title="Enter my study space" icon="arrow-right" onPress={login} loading={busy} />
+        <Button title="Enter my study space" icon="arrow-right" onPress={login} loading={busy} disabled={websitePreview} />
         <View style={[s.infoLine, { marginTop: 24 }]}><Icon name="lock" size={16} color={C.muted} /><Text style={[s.caption, { flex: 1 }]}>No real name, email, or phone number needed.</Text></View>
-        <View style={s.divider} /><Text style={s.caption}>First time here? Run the demo seed command and use one of its generated access codes.</Text>
-        <Pressable accessibilityRole="link" onPress={() => Linking.openURL(API_URL + '/admin/')} style={{ paddingVertical: 16, alignSelf: 'flex-start' }}><Text style={s.textLink}>Researcher sign in ↗</Text></Pressable>
+        <View style={s.divider} /><Text style={s.caption}>{websitePreview ? 'Your access code will be provided once the demo study server is ready.' : showcaseLogin ? 'Choose Use demo login, then Enter my study space. Other participant and researcher credentials are provided privately.' : AMPLIFY_MODE ? 'Use the private credentials provided by the demo organizer. Researchers use their RESEARCH ID in the same form.' : 'First time here? Run the demo seed command and use one of its generated access codes.'}</Text>
+        {!websitePreview && !AMPLIFY_MODE && <Pressable accessibilityRole="link" onPress={() => Linking.openURL(API_URL + '/admin/')} style={{ paddingVertical: 16, alignSelf: 'flex-start' }}><Text style={s.textLink}>Researcher sign in ↗</Text></Pressable>}
       </View>
     </View><Text style={[s.caption, { marginTop: 38 }]}>PORTFOLIO DEMO · Fictional records only. Not approved for collecting research or health data.</Text></View>
   </ScrollView>;
@@ -94,7 +111,7 @@ function CommunityPanel({ community, compact = false }: { community: Community; 
 
 function TaskList({ data, onOpen, compact = false }: { data: Dashboard; onOpen: (dialog: Dialog) => void; compact?: boolean }) {
   const disabled = ['invited', 'withdrawn'].includes(data.status);
-  const descriptions = { briefing: 'Get familiar with the thumb vs. pinkie task.', survey: 'A short check-in about your study experience.', upload: 'Add a fictional session_metrics.csv export.' };
+  const descriptions = { briefing: 'Get familiar with the thumb vs. pinkie task.', survey: 'A short check-in about your study experience.', upload: AMPLIFY_MODE ? 'Upload a ZIP for each of your three experiment days.' : 'Add a fictional session_metrics.csv export.' };
   const icons: Record<Task['code'], IconName> = { briefing: 'book-open', survey: 'edit-3', upload: 'upload-cloud' };
   return <View style={[s.card, { gap: 5 }]}>
     <View style={[s.spaceBetween, { marginBottom: 18 }]}><View><Text style={s.eyebrow}>PERSONAL · YOUR STUDY</Text><Text accessibilityRole="header" style={[s.cardTitle, { marginTop: 6 }]}>Your next steps</Text></View><Text style={s.caption}>{data.tasks.filter(t => !!t.completed_at).length} of {data.tasks.length} done</Text></View>
@@ -105,7 +122,7 @@ function TaskList({ data, onOpen, compact = false }: { data: Dashboard; onOpen: 
       </View>
       {(!task.completed_at || task.code === 'survey') && <Pressable accessibilityRole="button" accessibilityLabel={`${task.completed_at ? 'View' : 'Open'} ${task.title}`} disabled={disabled} onPress={() => onOpen(task.code)} style={[s.iconButton, disabled && { opacity: .3 }]}><Icon name="arrow-up-right" /></Pressable>}
     </View>)}
-    {!compact && <Text style={[s.caption, { marginTop: 16 }]}>The survey and upload tasks are marked complete as soon as your submission is saved.</Text>}
+    {!compact && <Text style={[s.caption, { marginTop: 16 }]}>{AMPLIFY_MODE ? 'The upload task completes when all three experiment days have a saved ZIP.' : 'The survey and upload tasks are marked complete as soon as your submission is saved.'}</Text>}
   </View>;
 }
 
@@ -129,6 +146,7 @@ function StudyApp() {
   const { width } = useWindowDimensions();
   const wide = width >= 1000;
   const [token, setToken] = useState<string>();
+  const [researcher, setResearcher] = useState(false);
   const activeToken = useRef<string | undefined>(undefined);
   const [data, setData] = useState<Dashboard>();
   const [tab, setTab] = useState<Tab>('Overview');
@@ -138,11 +156,14 @@ function StudyApp() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [sessionMessage, setSessionMessage] = useState('');
-  const [focus, setFocus] = useState<number | null>(null);
-  const [comfort, setComfort] = useState<number | null>(null);
+  const [answers, setAnswers] = useState<Partial<Record<SurveyKey, number>>>({});
   const [session, setSession] = useState('');
   const [asset, setAsset] = useState<DocumentPicker.DocumentPickerAsset>();
   const [synthetic, setSynthetic] = useState(false);
+  const [archiveDay, setArchiveDay] = useState<ExperimentDay>('offline_day1');
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [verifying, setVerifying] = useState(false);
+  const uploadAbort = useRef<AbortController | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -153,15 +174,22 @@ function StudyApp() {
     } else { setError((e as Error).message); }
   }, []);
   const load = useCallback(async () => {
-    if (!token) return;
+    if (!token || researcher) return;
     setLoading(true);
     try { const result = await request<Dashboard>('/api/me/', token); if (activeToken.current === token) { setData(result); setError(''); } }
     catch (e) { if (activeToken.current === token) handleError(e); }
     finally { if (activeToken.current === token) setLoading(false); }
-  }, [token, handleError]);
+  }, [token, researcher, handleError]);
   useEffect(() => { void load(); }, [load]);
 
-  function open(next: Dialog) { setFormError(''); setConfirmed(false); setSynthetic(false); setAsset(undefined); setSession(''); setFocus(null); setComfort(null); setDialog(next); }
+  function open(next: Dialog, day?: ExperimentDay) { setArchiveDay(day || EXPERIMENT_DAYS.find(d => !data?.experiment_archives?.some(a => a.day === d.key))?.key || 'offline_day1'); setUploadPercent(0); setVerifying(false); setFormError(''); setConfirmed(false); setSynthetic(false); setAsset(undefined); setSession(''); setAnswers({}); setDialog(next); }
+  async function changeSharing() {
+    if (!token || !data?.sharing) return;
+    setBusy(true); setError('');
+    try { await request('/api/me/community-sharing/', token, { share: !data.sharing.enabled }); await load(); }
+    catch (e) { if (activeToken.current === token) handleError(e); }
+    finally { if (activeToken.current === token) setBusy(false); }
+  }
   async function mutate(path: string, body: object | FormData, message: string) {
     setBusy(true); setFormError(''); setError(''); setSuccess('');
     try { await request(path, token, body); setDialog(null); setSuccess(message); await load(); }
@@ -177,16 +205,28 @@ function StudyApp() {
   async function pickFile() {
     setFormError('');
     try {
-      const picked = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'application/csv', 'application/vnd.ms-excel', 'text/plain'], copyToCacheDirectory: true });
+      const picked = await DocumentPicker.getDocumentAsync({ type: AMPLIFY_MODE ? ['application/zip', 'application/x-zip-compressed', 'application/octet-stream', '.zip'] : ['text/csv', 'text/comma-separated-values', 'application/csv', 'application/vnd.ms-excel', 'text/plain'], copyToCacheDirectory: true });
       if (!picked.canceled) {
         const file = picked.assets[0];
-        if (!file.name.toLowerCase().endsWith('.csv')) { setFormError('Choose a CSV session_metrics export.'); return; }
-        if (file.size && data && file.size > data.upload_limit_bytes) { setFormError(`Choose a file smaller than ${(data.upload_limit_bytes / 1024 / 1024).toFixed(1)} MB.`); return; }
+        if (!file.name.toLowerCase().endsWith(AMPLIFY_MODE ? '.zip' : '.csv')) { setFormError(AMPLIFY_MODE ? 'Choose an experiment ZIP archive.' : 'Choose a CSV session_metrics export.'); return; }
+        const limit = AMPLIFY_MODE ? (data?.experiment_upload_limit_bytes || 1073741824) : (data?.upload_limit_bytes || 2097152);
+        if (file.size && file.size > limit) { setFormError(`Choose a file smaller than ${(limit / 1024 / 1024).toFixed(0)} MB.`); return; }
         setAsset(file);
       }
     } catch { setFormError('Could not open the file picker. Please try again.'); }
   }
   async function upload() {
+    if (AMPLIFY_MODE) {
+      if (!asset?.file || !token) { setFormError('Choose a ZIP file first.'); return; }
+      setBusy(true); setFormError(''); setSuccess(''); setUploadPercent(0); setVerifying(false);
+      uploadAbort.current = new AbortController();
+      try {
+        await uploadExperimentZip(archiveDay, asset.file, token, (value, checking) => { setUploadPercent(value); setVerifying(checking); }, uploadAbort.current.signal);
+        setDialog(null); setSuccess(`${EXPERIMENT_DAYS.find(d => d.key === archiveDay)?.label} ZIP received. Your upload progress is saved.`); await load();
+      } catch (e) { setFormError((e as Error).name === 'AbortError' ? 'Upload cancelled. No day was marked as uploaded.' : (e as Error).message); }
+      finally { setBusy(false); uploadAbort.current = null; setVerifying(false); }
+      return;
+    }
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(session)) { setFormError('Enter a session ID using 1–64 letters, numbers, hyphens, or underscores.'); return; }
     if (!asset) { setFormError('Choose a CSV file first.'); return; }
     if (!synthetic) { setFormError('Confirm that the file contains fictional demo data only.'); return; }
@@ -196,14 +236,21 @@ function StudyApp() {
     await mutate('/api/me/uploads/', form, `Upload confirmed. ${asset.name} was saved for session ${session}.`);
   }
 
-  if (!token) return <Login initialMessage={sessionMessage} onLogin={value => { activeToken.current = value; setData(undefined); setError(''); setSuccess(''); setToken(value); setTab('Overview'); }} />;
+  if (!token) return <Login initialMessage={sessionMessage} onLogin={(value, role) => { activeToken.current = value; setResearcher(role === 'researcher'); setData(undefined); setError(''); setSuccess(''); setToken(value); setTab('Overview'); }} />;
+  if (researcher) return <ResearcherDesk token={token} sessionError={error} onLogout={() => { void logout(); }} />;
   const done = data?.tasks.filter(t => !!t.completed_at).length || 0;
   const percent = data?.tasks.length ? Math.round(100 * done / data.tasks.length) : 0;
+  const questions = AMPLIFY_MODE ? SURVEY_QUESTIONS : SURVEY_QUESTIONS.slice(0, 2);
+  const surveyComplete = !!data?.survey && (!AMPLIFY_MODE || data.survey.complete === true || data.survey.version === 2);
+  const answered = questions.filter(q => !!(data?.survey?.[q.key] ?? answers[q.key])).length;
+  const community = (compact = false) => AMPLIFY_MODE
+    ? <CommunityBoard forum={data?.forum} sharing={data?.sharing} busy={busy} disabled={!data || ['invited', 'withdrawn'].includes(data.status)} compact={compact} onToggleSharing={() => { void changeSharing(); }} onOpen={() => setTab('Community')} />
+    : data?.community ? <CommunityPanel community={data.community} compact={compact} /> : null;
 
   const navigation = <>{nav.map(item => <Pressable key={item.title} accessibilityRole="tab" accessibilityState={{ selected: tab === item.title }} accessibilityLabel={item.title} onPress={() => setTab(item.title)} style={({ pressed }) => [wide ? s.navItem : s.mobileNavItem, tab === item.title && (wide ? s.navSelected : { backgroundColor: C.pale }), pressed && { opacity: .65 }]}><Icon name={item.icon} color={tab === item.title ? C.purple : C.muted} size={wide ? 19 : 21} /><Text style={[wide ? s.navText : s.mobileNavText, tab === item.title && { color: C.purple, fontWeight: '700' }]}>{item.title}</Text>{wide && tab === item.title && <View style={[s.dot, { marginLeft: 'auto', backgroundColor: C.purple }]} />}</Pressable>)}</>;
 
   return <View style={{ flex: 1, flexDirection: wide ? 'row' : 'column' }}>
-    {wide && <View style={s.sidebar}><Brand /><Text style={[s.eyebrow, { marginTop: 52, marginBottom: 16, paddingLeft: 12 }]}>YOUR STUDY SPACE</Text><View accessibilityRole="tablist" style={{ gap: 7 }}>{navigation}</View><View style={{ flex: 1 }} /><View style={s.sidebarNote}><Icon name="feather" /><Text style={[s.taskTitle, { marginTop: 12 }]}>Every step counts.</Text><Text style={[s.caption, { marginTop: 7 }]}>Explore the task. Share your experience. See the bigger picture.</Text></View><Pressable accessibilityRole="link" onPress={() => Linking.openURL(API_URL + '/admin/')} style={s.navItem}><Icon name="external-link" size={17} color={C.muted} /><Text style={s.caption}>Researcher desk</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={logout} style={s.navItem}><Icon name="log-out" size={17} color={C.muted} /><Text style={s.caption}>Sign out</Text></Pressable><Text style={[s.tiny, { padding: 12 }]}>PORTFOLIO DEMO · v1.0</Text></View>}
+    {wide && <View style={s.sidebar}><Brand /><Text style={[s.eyebrow, { marginTop: 52, marginBottom: 16, paddingLeft: 12 }]}>YOUR STUDY SPACE</Text><View accessibilityRole="tablist" style={{ gap: 7 }}>{navigation}</View><View style={{ flex: 1 }} /><View style={s.sidebarNote}><Icon name="feather" /><Text style={[s.taskTitle, { marginTop: 12 }]}>Every step counts.</Text><Text style={[s.caption, { marginTop: 7 }]}>Explore the task. Share your experience. See the bigger picture.</Text></View>{!AMPLIFY_MODE && <Pressable accessibilityRole="link" onPress={() => Linking.openURL(API_URL + '/admin/')} style={s.navItem}><Icon name="external-link" size={17} color={C.muted} /><Text style={s.caption}>Researcher desk</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={logout} style={s.navItem}><Icon name="log-out" size={17} color={C.muted} /><Text style={s.caption}>Sign out</Text></Pressable><Text style={[s.tiny, { padding: 12 }]}>PORTFOLIO DEMO · v1.0</Text></View>}
     <View style={{ flex: 1 }}>
       <View style={[s.topbar, !wide && { paddingHorizontal: 20 }]}>{wide ? <View style={s.infoLine}><Text style={s.caption}>Motor imagery study</Text><Icon name="chevron-right" color={C.muted} size={14} /><Text style={[s.caption, { color: C.ink }]}>{tab}</Text></View> : <Brand small />}
         <View style={s.infoLine}>{wide && <Text style={s.caption}>Private participant space</Text>}<View style={s.avatar}><Text style={s.avatarText}>{data?.participant_id.slice(-3) || '·'}</Text></View>{!wide && <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={logout} style={s.iconButton}><Icon name="log-out" color={C.muted} size={19} /></Pressable>}</View>
@@ -213,7 +260,8 @@ function StudyApp() {
           {error ? <Notice message={error} error onDismiss={() => setError('')} /> : null}
           {success ? <Notice message={success} onDismiss={() => setSuccess('')} /> : null}
           {!data ? <View style={s.loading}><ActivityIndicator color={C.purple} /><Text style={s.body}>{loading ? 'Opening your study space…' : 'Your study space could not be loaded.'}</Text>{!loading && <Button title="Try again" onPress={load} />}</View> : <>
-            <View style={s.spaceBetween}><View style={{ flex: 1, gap: 10 }}><Text style={s.eyebrow}>PARTICIPANT {data.participant_id}</Text><Text accessibilityRole="header" style={[s.pageTitle, !wide && { fontSize: 31 }]}>{tab === 'Overview' ? 'Your progress, in focus.' : tab === 'My tasks' ? 'One step at a time.' : tab === 'My results' ? 'Your part of the picture.' : 'Progress we share.'}</Text><Text style={s.body}>{tab === 'Overview' ? 'A clear view of your study, and the community around it.' : tab === 'My tasks' ? 'Everything you need to take part, in one place.' : tab === 'My results' ? 'Your sessions and experiment summaries. Visible to you and researchers.' : 'A collective view, with individual experiences kept private.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh study data" onPress={load} disabled={loading} style={[s.iconButton, { alignSelf: 'flex-start' }]}>{loading ? <ActivityIndicator color={C.purple} size="small" /> : <Icon name="refresh-cw" color={C.muted} size={18} />}</Pressable></View>
+            {showcaseLogin && data.participant_id === showcaseId && <View style={[s.sidebarNote, { gap: 6 }]}><Text style={s.taskTitle}>Public showcase account</Text><Text style={s.caption}>These are shared fictional records. Changes made here are visible to other demo visitors. Use synthetic data only.</Text></View>}
+            <View style={s.spaceBetween}><View style={{ flex: 1, gap: 10 }}><Text style={s.eyebrow}>PARTICIPANT {data.participant_id}</Text><Text accessibilityRole="header" style={[s.pageTitle, !wide && { fontSize: 31 }]}>{tab === 'Overview' ? 'Your progress, in focus.' : tab === 'My tasks' ? 'One step at a time.' : tab === 'My results' ? 'Your part of the picture.' : 'Progress we share.'}</Text><Text style={s.body}>{tab === 'Overview' ? 'A clear view of your study, and the community around it.' : tab === 'My tasks' ? 'Everything you need to take part, in one place.' : tab === 'My results' ? (AMPLIFY_MODE ? 'Keep track of your three experiment-day uploads.' : 'Your sessions and experiment summaries. Visible to you and researchers.') : 'A collective view, with individual experiences kept private.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh study data" onPress={load} disabled={loading} style={[s.iconButton, { alignSelf: 'flex-start' }]}>{loading ? <ActivityIndicator color={C.purple} size="small" /> : <Icon name="refresh-cw" color={C.muted} size={18} />}</Pressable></View>
             {data.status === 'invited' && <View style={[s.card, { gap: 16, backgroundColor: C.pale }]}><Text style={s.cardTitle}>An invitation to explore</Text><Text style={s.body}>Review the demo participation statement before starting your tasks. This is a fictional study, with synthetic data only.</Text><Button title="Review participation statement" onPress={() => open('consent')} /></View>}
             {data.status === 'withdrawn' && <Notice message="You have withdrawn. Your tasks are closed and your records are excluded from community summaries. Your personal records remain available to you and researchers." />}
             {tab === 'Overview' && <>
@@ -222,12 +270,16 @@ function StudyApp() {
                   <View style={s.progressNumber}><Text style={s.progressPercent}>{percent}<Text style={{ fontSize: 24 }}>%</Text></Text><Text style={s.caption}>study tasks complete</Text></View></View>
                 <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: percent }} accessibilityLabel="Study task completion" style={s.progressTrack}><View style={[s.progressFill, { width: `${percent}%` }]} /></View><View style={s.spaceBetween}><Text style={s.tiny}>YOUR PERSONAL PROGRESS</Text><Text style={s.tiny}>{done} / {data.tasks.length} TASKS</Text></View>
               </View>
-              <View style={[s.overviewColumns, width < 1150 && { flexDirection: 'column' }]}><View style={{ flex: 1.1 }}><TaskList data={data} onOpen={open} compact /></View><View style={{ flex: 1 }}><PersonalResults data={data} onUpload={() => open('upload')} compact /></View></View>
-              <CommunityPanel community={data.community} compact />
+              <View style={[s.overviewColumns, width < 1150 && { flexDirection: 'column' }]}><View style={{ flex: 1.1 }}><TaskList data={data} onOpen={open} compact /></View><View style={{ flex: 1 }}>{AMPLIFY_MODE ? <ExperimentTracker data={data} token={token} onUpload={day => open('upload', day)} compact /> : <PersonalResults data={data} onUpload={() => open('upload')} compact />}</View></View>
+              {community(true)}
             </>}
             {tab === 'My tasks' && <><TaskList data={data} onOpen={open} /><View style={[s.card, { gap: 14 }]}><Text style={s.cardTitle}>Your participation, your choice</Text><Text style={s.body}>Study status: {data.status}. Withdrawal closes submissions and removes your contribution from community summaries. Existing records remain in the demo database; withdrawal is not deletion.</Text><Button title="Withdraw from demo study" secondary disabled={data.status === 'withdrawn'} onPress={() => open('withdraw')} /></View></>}
-            {tab === 'My results' && <><View style={s.infoLine}><Tag label={`${data.uploads.length} UPLOAD${data.uploads.length === 1 ? '' : 'S'}`} /><View style={{ flex: 1 }} /><Button title="Upload results" icon="upload" onPress={() => open('upload')} disabled={['invited', 'withdrawn'].includes(data.status)} /></View><PersonalResults data={data} onUpload={() => open('upload')} />{data.survey && <View style={s.card}><SectionTitle title="Your survey response" eyebrow="PERSONAL · COMPLETED" detail={`Submitted ${date(data.survey.submitted_at)}`} /><Text style={s.body}>Focus: {data.survey.focus} / 5 · Task comfort: {data.survey.comfort} / 5</Text></View>}</>}
-            {tab === 'Community' && <CommunityPanel community={data.community} />}
+            {tab === 'My results' && AMPLIFY_MODE && <ExperimentTracker data={data} token={token} onUpload={day => open('upload', day)} />}
+            {tab === 'My results' && !AMPLIFY_MODE && <><View style={s.infoLine}><Tag label={`${data.uploads.length} UPLOAD${data.uploads.length === 1 ? '' : 'S'}`} /><View style={{ flex: 1 }} /><Button title="Upload results" icon="upload" onPress={() => open('upload')} disabled={['invited', 'withdrawn'].includes(data.status)} /></View><PersonalResults data={data} onUpload={() => open('upload')} />{data.survey && <View style={[s.card, { gap: 14 }]}><SectionTitle title="Your survey response" eyebrow="PERSONAL · PRIVATE ANSWERS" detail={surveyComplete ? `Completed ${date(data.survey.expanded_at || data.survey.submitted_at)}` : `${data.survey.answered_count || 2} of ${questions.length} questions answered. Your original answers are saved.`} />
+              {AMPLIFY_MODE ? questions.filter(q => data.survey?.[q.key] != null).map(q => <View key={q.key} style={s.spaceBetween}><Text style={[s.body, { flex: 1 }]}>{q.title}</Text><Text style={s.taskTitle}>{data.survey![q.key]} / 5</Text></View>) : <Text style={s.body}>Focus: {data.survey.focus} / 5 · Task comfort: {data.survey.comfort} / 5</Text>}
+              {!surveyComplete && <Button title="Complete expanded survey" onPress={() => open('survey')} disabled={['invited', 'withdrawn'].includes(data.status)} />}
+            </View>}</>}
+            {tab === 'Community' && community()}
             <View style={[s.infoLine, { alignItems: 'flex-start', marginBottom: 8 }]}><Icon name="shield" color={C.muted} size={15} /><Text style={[s.tiny, { flex: 1 }]}>Synthetic data only · Portfolio demonstration · Not approved for collecting real research or health data.</Text></View>
           </>}
         </View>
@@ -239,13 +291,30 @@ function StudyApp() {
       <View style={s.modalBackdrop}><View accessibilityViewIsModal style={[s.modalCard, { maxHeight: '90%' }]}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: width < 600 ? 24 : 32, gap: 18 }}>
         <View style={s.spaceBetween}><Tag label="PERSONAL · YOUR STUDY" /><Pressable accessibilityRole="button" accessibilityLabel="Close dialog" disabled={busy} onPress={() => setDialog(null)} style={s.iconButton}><Icon name="x" color={C.muted} /></Pressable></View>
         {formError ? <Notice message={formError} error /> : null}
-        {dialog === 'consent' && <><SectionTitle title="Before you begin" detail="Demo participation statement" /><Text style={s.body}>This portfolio app simulates a motor-imagery study. It is not an approved research study. Use fictional participant details and synthetic experiment files only.</Text><Text style={s.body}>Researchers can review your demo status, task completion, survey answers, and uploaded files. The community sees only aggregated summaries when the configured group threshold is met. You may withdraw at any time; records remain stored for demo review.</Text><Checkbox checked={confirmed} onPress={() => setConfirmed(!confirmed)} label="I understand this is a fictional demo and agree to participate using synthetic data only." /><Button title="Agree and continue" disabled={!confirmed} loading={busy} onPress={() => mutate('/api/me/consent/', { agree: true }, 'Participation confirmed. Your study tasks are ready.')} /></>}
-        {dialog === 'briefing' && <><SectionTitle title="A moment to get familiar" detail="Thumb vs. pinkie motor imagery" /><Text style={s.body}>In the original BCI project, the task is to imagine flexing the right thumb or pinkie. EEG is processed into features, then a frozen classifier estimates the intended finger. A replay shows how its controller would respond.</Text><Text style={s.body}>This companion app does not run the classifier or collect EEG. Explore the tasks, answer the two-question survey, and upload a synthetic CSV in the existing session_metrics format.</Text><Text style={s.body}>Your completion is saved to your personal record. Community summaries combine records from a sufficiently large group.</Text><Button title="Mark briefing complete" loading={busy} onPress={() => { const task = data?.tasks.find(t => t.code === 'briefing'); if (task) void mutate(`/api/me/tasks/${task.id}/complete/`, {}, 'Briefing completed.'); }} /></>}
-        {dialog === 'survey' && <><SectionTitle title={data?.survey ? 'Your study check-in' : 'A quick study check-in'} detail={data?.survey ? 'Your saved response, visible to you and researchers.' : 'Two questions about your fictional task experience. Both are required.'} />
-          <Scale title="How focused did you feel during imagery?" low="Not focused" high="Very focused" value={data?.survey?.focus ?? focus} onChange={setFocus} disabled={busy || !!data?.survey} />
-          <Scale title="How comfortable was the task?" low="Not comfortable" high="Very comfortable" value={data?.survey?.comfort ?? comfort} onChange={setComfort} disabled={busy || !!data?.survey} />
-          {data?.survey ? <Tag label={`COMPLETED ${date(data.survey.submitted_at)}`} green /> : <Button title="Submit survey" loading={busy} onPress={() => { if (!focus || !comfort) { setFormError('Choose a response for both questions.'); return; } void mutate('/api/me/survey/', { focus, comfort }, 'Survey submitted. Thank you for sharing your experience.'); }} />}</>}
-        {dialog === 'upload' && <><SectionTitle title="Add your experiment results" detail="Upload a fictional session_metrics.csv export from the BCI workflow." /><Text style={s.body}>The subject in every row must be {data?.participant_id}. Accepted sessions: OFF_nested, ON1, ON2. CSV only, up to {((data?.upload_limit_bytes || 2097152) / 1024 / 1024).toFixed(1)} MB. Do not upload original study records, raw EEG, or model files.</Text><View><Text style={s.label}>Session ID</Text><TextInput accessibilityLabel="Session ID" placeholder="e.g. demo-session-01" value={session} onChangeText={setSession} style={s.input} maxLength={64} autoCapitalize="none" autoCorrect={false} editable={!busy} /><Text style={s.caption}>A unique label for this upload. Letters, numbers, hyphens, and underscores.</Text></View>
+        {dialog === 'consent' && <><SectionTitle title="Before you begin" detail="Demo participation statement" /><Text style={s.body}>This portfolio app simulates a motor-imagery study. It is not an approved research study. Use fictional participant details and synthetic experiment files only.</Text><Text style={s.body}>{AMPLIFY_MODE ? 'Researchers can review your demo records. You can separately choose to share experiment summaries and survey completion on the community board under an alias. Your answers and original files stay private. The board opens at five sharing contributors. You may withdraw at any time; records remain stored for demo review.' : 'Researchers can review your demo status, task completion, survey answers, and uploaded files. The community sees only aggregated summaries when the configured group threshold is met. You may withdraw at any time; records remain stored for demo review.'}</Text><Checkbox checked={confirmed} onPress={() => setConfirmed(!confirmed)} label="I understand this is a fictional demo and agree to participate using synthetic data only." /><Button title="Agree and continue" disabled={!confirmed} loading={busy} onPress={() => mutate('/api/me/consent/', { agree: true }, 'Participation confirmed. Your study tasks are ready.')} /></>}
+        {dialog === 'briefing' && <><SectionTitle title="A moment to get familiar" detail="Thumb vs. pinkie motor imagery" /><Text style={s.body}>In the original BCI project, the task is to imagine flexing the right thumb or pinkie. EEG is processed into features, then a frozen classifier estimates the intended finger. A replay shows how its controller would respond.</Text><Text style={s.body}>This companion app does not run the classifier or collect EEG. {AMPLIFY_MODE ? 'Explore the tasks, answer the study survey, and upload one experiment ZIP for each day.' : 'Explore the tasks, answer the study survey, and upload a synthetic CSV in the existing session_metrics format.'}</Text><Text style={s.body}>Your completion is saved to your personal record. The community board shows separately shared experiment results once a sufficiently large group contributes.</Text><Button title="Mark briefing complete" loading={busy} onPress={() => { const task = data?.tasks.find(t => t.code === 'briefing'); if (task) void mutate(`/api/me/tasks/${task.id}/complete/`, {}, 'Briefing completed.'); }} /></>}
+        {dialog === 'survey' && <><SectionTitle title={surveyComplete ? 'Your study check-in' : 'A quick study check-in'} detail={surveyComplete ? 'Your saved responses, visible to you and researchers.' : AMPLIFY_MODE ? 'Eight questions about your fictional task experience. All responses are required and stay private.' : 'Two questions about your fictional task experience. Both are required.'} />
+          <Tag label={`${answered} OF ${questions.length} ANSWERED`} />
+          {AMPLIFY_MODE && data?.survey && !surveyComplete && <Text style={s.body}>Your original two answers are saved. Answer the six new questions to complete this expanded survey.</Text>}
+          {questions.map(q => <Scale key={q.key} title={q.title} low={q.low} high={q.high} value={data?.survey?.[q.key] ?? answers[q.key] ?? null} onChange={value => setAnswers(previous => ({ ...previous, [q.key]: value }))} disabled={busy || surveyComplete || data?.survey?.[q.key] != null} />)}
+          {surveyComplete && data?.survey ? <Tag label={`COMPLETED ${date(data.survey.expanded_at || data.survey.submitted_at)}`} green /> : <Button title="Submit survey" loading={busy} onPress={() => {
+            if (answered !== questions.length) { setFormError(AMPLIFY_MODE ? 'Choose a response for all eight questions.' : 'Choose a response for both questions.'); return; }
+            const payload = Object.fromEntries(questions.map(q => [q.key, data?.survey?.[q.key] ?? answers[q.key]]));
+            void mutate('/api/me/survey/', payload, 'Survey submitted. Thank you for sharing your experience.');
+          }} />}</>}
+        {dialog === 'upload' && AMPLIFY_MODE && <>
+          <SectionTitle title="Upload experiment data" detail="Choose one day and its ZIP archive." />
+          <Text style={s.body}>One ZIP per experiment day, up to 1 GB. We record that your file was received; we do not calculate accuracy or analyze the experiment.</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Experiment day" style={{ gap: 10 }}>{EXPERIMENT_DAYS.map(day => {
+            const received = data?.experiment_archives?.some(a => a.day === day.key);
+            return <Pressable key={day.key} accessibilityRole="radio" accessibilityLabel={day.label} aria-checked={archiveDay === day.key} aria-disabled={busy || received} disabled={busy || received} onPress={() => setArchiveDay(day.key)} style={[s.input, { marginBottom: 0, justifyContent: 'center', opacity: received ? 0.5 : 1 }, archiveDay === day.key && { borderColor: C.purple, backgroundColor: C.pale }]}><Text style={s.taskTitle}>{day.label}{received ? ' · ZIP received' : ''}</Text></Pressable>;
+          })}</View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Choose ZIP file" disabled={busy} onPress={pickFile} style={s.filePicker}><Icon name="upload-cloud" size={28} /><Text style={s.taskTitle}>{asset ? asset.name : 'Choose a ZIP file'}</Text><Text style={s.caption}>{asset?.size ? `${(asset.size / 1024 / 1024).toFixed(1)} MB` : 'Your archive stays in private study storage'}</Text></Pressable>
+          {busy && <View style={{ gap: 10 }}><Text accessibilityLiveRegion="polite" style={s.body}>{verifying ? 'Checking the archive and saving your receipt…' : `Uploading ZIP · ${uploadPercent}%`}</Text><View accessibilityRole="progressbar" accessibilityLabel="ZIP transfer" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadPercent} style={s.progressTrack}><View style={[s.progressFill, { width: `${uploadPercent}%` }]} /></View></View>}
+          <Button title="Upload ZIP" icon="upload" disabled={data?.experiment_archives?.some(a => a.day === archiveDay)} onPress={upload} loading={busy} />
+          {busy && !verifying && <Button title="Cancel upload" secondary onPress={() => uploadAbort.current?.abort()} />}
+        </>}
+        {dialog === 'upload' && !AMPLIFY_MODE && <><SectionTitle title="Add your experiment results" detail="Upload a fictional session_metrics.csv export from the BCI workflow." /><Text style={s.body}>The subject in every row must be {data?.participant_id}. Accepted sessions: OFF_nested, ON1, ON2. CSV only, up to {((data?.upload_limit_bytes || 2097152) / 1024 / 1024).toFixed(1)} MB. Do not upload original study records, raw EEG, or model files.</Text><View><Text style={s.label}>Session ID</Text><TextInput accessibilityLabel="Session ID" placeholder="e.g. demo-session-01" value={session} onChangeText={setSession} style={s.input} maxLength={64} autoCapitalize="none" autoCorrect={false} editable={!busy} /><Text style={s.caption}>A unique label for this upload. Letters, numbers, hyphens, and underscores.</Text></View>
           <Pressable accessibilityRole="button" accessibilityLabel="Choose CSV file" disabled={busy} onPress={pickFile} style={s.filePicker}><Icon name={asset ? 'file-text' : 'upload-cloud'} size={28} /><Text style={[s.taskTitle, { textAlign: 'center' }]}>{asset ? asset.name : 'Choose a CSV file'}</Text><Text style={s.caption}>{asset ? 'Tap to choose a different file' : 'Your file stays in private study storage'}</Text></Pressable>
           <Text style={s.caption}>A fictional example for DEMO-001 is included at examples/fictional-session_metrics.csv.</Text><Checkbox checked={synthetic} onPress={() => setSynthetic(!synthetic)} label="This file contains fictional demo data only." /><Button title="Upload experiment results" icon="upload" onPress={upload} loading={busy} />
         </>}

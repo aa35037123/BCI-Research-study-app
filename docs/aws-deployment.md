@@ -2,6 +2,8 @@
 
 **Status: not deployed. There is no AWS website, API, or Admin endpoint yet.** Preparing a container or exporting the web app does not create an AWS deployment.
 
+If you prefer Amplify's Create app screen, use the [dedicated Amplify website ZIP and instructions](../deploy/amplify/README.md). The website preview can be published through that UI now. The complete app still needs the existing Django API deployed separately, followed by a website build configured with its HTTPS origin and an exact CORS origin on the backend. Keep the two archives distinct: the CloudShell installer ZIP is not a web build.
+
 The workspace currently has no AWS CLI configuration or AWS deployment connection. Account access and a spending limit are needed before selecting and creating infrastructure. Do not paste AWS access keys or account passwords into chat. Use an AWS IAM Identity Center/SSO profile or run deployment commands in your own authenticated AWS environment.
 
 ## Selected direction: a quick demo with a $0 cash budget

@@ -1,0 +1,10 @@
+[
+  { "key": "focus", "title": "How focused did you feel during imagery?", "low": "Not focused", "high": "Very focused" },
+  { "key": "comfort", "title": "How comfortable was the task?", "low": "Not comfortable", "high": "Very comfortable" },
+  { "key": "imagery_clarity", "title": "How clearly could you imagine the finger movement?", "low": "Very unclear", "high": "Very clear" },
+  { "key": "instruction_clarity", "title": "How clear were the study instructions?", "low": "Very unclear", "high": "Very clear" },
+  { "key": "mental_effort", "title": "How mentally demanding was the task?", "low": "Very little effort", "high": "Very demanding" },
+  { "key": "fatigue", "title": "How tired did you feel after the task?", "low": "Not tired", "high": "Very tired" },
+  { "key": "confidence", "title": "How confident were you in distinguishing thumb and pinkie imagery?", "low": "Not confident", "high": "Very confident" },
+  { "key": "ease_of_use", "title": "How easy was the study app to use?", "low": "Very difficult", "high": "Very easy" }
+]

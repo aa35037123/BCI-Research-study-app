@@ -19,6 +19,8 @@ Research-study-app/
 
 [Phone layout preview](docs/screenshots/phone.png)
 
+For the deployed Amplify preview, see [the current integration guide](deploy/amplify/NATIVE.md). Its **My results** tab tracks three private experiment ZIP receipts (Offline Day 1, Online Day 1, Online Day 2), with direct ZIP uploads up to 1 GiB, an eight-question survey, and opt-in anonymous community cards. The Django setup and CSV workflow documented below remain available separately.
+
 ## Repository inspection and fit
 
 The original `BCI-EEG-Classification` project is Python, with a shell runner and a scientific Python environment. There was no existing web service, mobile app, or database to extend. The following paths describe that original repository; they are format/methodology context, not runtime dependencies of this app.
@@ -81,7 +83,7 @@ Open the browser URL printed by Expo (normally `http://localhost:8081`). This Re
 
 For a physical phone, set `EXPO_PUBLIC_API_URL=http://YOUR_COMPUTER_LAN_IP:8000` in `mobile/.env`, add that IP to the backend's `ALLOWED_HOSTS`, and restart both servers. Android emulator usually uses `http://10.0.2.2:8000`; add `10.0.2.2` to `ALLOWED_HOSTS`. iOS simulator normally uses `http://localhost:8000`. The phone and computer must be on the same network. Browser origins must appear explicitly in `CORS_ALLOWED_ORIGINS`. Development HTTP is local only; a deployed app must use HTTPS.
 
-Only `EXPO_PUBLIC_API_URL` belongs in the mobile environment: Expo public variables are bundled into the app. Never put secrets in them.
+For Django mode, only `EXPO_PUBLIC_API_URL` is needed in the mobile environment. Expo public variables are bundled into the app; never put secrets in them. The separate [Amplify Gen 3 web integration](deploy/amplify/NATIVE.md) injects its environment's public backend URL and publishable key during the source build. It requires Node 22.12 or later (Node 24 recommended) and does not migrate Django records or passwords.
 
 ## Demo walkthrough
 
@@ -142,6 +144,7 @@ After consent, submitting a task makes the participant active. Completing all th
 
 See [architecture and decisions](docs/architecture.md).
 For the current deployment status, prepared container, and first-deployment sequence, see [AWS deployment guide](docs/aws-deployment.md). No AWS endpoint has been created yet.
+To use the Amplify Create app screen, see [Amplify upload instructions](deploy/amplify/README.md). Its dedicated prebuilt ZIP can publish the website preview first; a deployed Django API is required for the complete study workflow. The optional Amplify database/authentication checkbox does not deploy this backend.
 For a short Free Plan demo, the [CloudShell deployment package](deploy/aws/CLOUDSHELL.md) uses one small server with persistent SQLite/uploads and a private CloudFront origin. It includes an account/credit check, an eight-hour server stop, and an explicit teardown command. The managed ECS/RDS design below is an optional later deployment.
 
 ```mermaid

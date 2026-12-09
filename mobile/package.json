@@ -10,10 +10,19 @@
     "ios": "expo start --ios",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export --platform web",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build": "node scripts/build-amplify.mjs",
+    "build:amplify": "adapter-nodejs build --entrypoint server/api.mjs --route /api --static-dir dist",
+    "test:server": "node server/csv.test.mjs && node server/survey.test.mjs && node server/archives.test.mjs && node server/api.test.mjs"
   },
   "dependencies": {
+    "@aws-amplifygen3/backend-client-js": "^1.0.0",
+    "@aws-sdk/client-s3": "^3.1187.0",
+    "@aws-sdk/credential-providers": "^3.1186.0",
+    "@aws-sdk/s3-request-presigner": "^3.1187.0",
     "@expo/vector-icons": "^15.0.3",
+    "buffer-crc32": "^1.0.0",
+    "csv-parse": "^7.0.3",
     "expo": "~54.0.38",
     "expo-document-picker": "~14.0.8",
     "expo-status-bar": "~3.0.9",
@@ -21,11 +30,16 @@
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
     "react-native-safe-area-context": "~5.6.0",
-    "react-native-web": "^0.21.0"
+    "react-native-web": "^0.21.0",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
+    "@aws-amplifygen3/adapter-nodejs": "^1.0.0",
     "@playwright/test": "^1.56.1",
     "@types/react": "~19.1.10",
     "typescript": "~5.9.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }
