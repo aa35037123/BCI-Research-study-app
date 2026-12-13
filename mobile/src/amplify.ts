@@ -13,13 +13,18 @@ export function backendClient() {
 export async function amplifyRequest<T>(path: string, marker?: string, body?: object | FormData, method = body ? 'POST' : 'GET'): Promise<T> {
   const backend = backendClient();
   if (path === '/api/auth/login/') {
-    const input = body as { participant_id: string; access_code: string };
-    const id = input.participant_id.toUpperCase();
-    if (!/^(DEMO|RESEARCH)-[A-Z0-9-]{1,40}$/.test(id)) throw new ApiError('Participant ID or access code is incorrect.', 401);
-    const { data, error } = await backend.auth.signIn.email({ email: `${id.toLowerCase()}@participants.invalid`, password: input.access_code });
-    if (error || !data.session) throw new ApiError(error?.status === 0 ? 'Cannot reach the study sign-in service. Please try again.' : 'Participant ID or access code is incorrect.', error?.status || 401);
+    const input = body as { participant_id: string; access_code: string; expected_role?: string };
+    const id = input.participant_id.trim();
+    let email: string;
+    if (input.expected_role === 'researcher' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id) && id.length <= 254) email = id.toLowerCase();
+    else if (/^(DEMO|RESEARCH)-[A-Z0-9-]{1,40}$/i.test(id)) email = `${id.toLowerCase()}@participants.invalid`;
+    else throw new ApiError('Your sign-in details are incorrect.', 401);
+    loginMarker = undefined;
+    const { data, error } = await backend.auth.signIn.email({ email, password: input.access_code });
+    if (error || !data.session) throw new ApiError(error?.status === 0 ? 'Cannot reach the study sign-in service. Please try again.' : 'Your sign-in details are incorrect.', error?.status || 401);
     const researcher = await backend.from('study_researchers').select('owner_id').maybeSingle();
     if (researcher.error) { await backend.auth.signOut(); throw new ApiError('Study enrollment could not be checked. Please try again.', 503); }
+    if (input.expected_role === 'researcher' && !researcher.data) { await backend.auth.signOut(); throw new ApiError('This account does not have researcher access.', 403); }
     loginMarker = `${data.session.user.id}:${Date.now()}`;
     return { token: loginMarker, role: researcher.data ? 'researcher' : 'participant' } as T;
   }
@@ -97,4 +102,16 @@ export async function uploadExperimentZip(day: string, file: File, marker: strin
     if (upload) await amplifyRequest(`/api/me/experiment-archives/${upload.session_id}/`, marker, undefined, 'DELETE').catch(() => {});
     throw error;
   }
+}
+
+export async function requestResearcherPasswordReset(email: string) {
+  const address = email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) || address.length > 254 || address.endsWith('@participants.invalid')) throw new Error('Enter your researcher email address to receive a password-setup link.');
+  const { error } = await backendClient().auth.requestPasswordReset({ email: address, redirectTo: window.location.origin + '/?auth=reset' });
+  if (error) throw new Error('The password link could not be requested. Please try again shortly.');
+}
+export async function resetResearcherPassword(token: string, newPassword: string) {
+  if (!token || token.length > 4096) throw new Error('This password link is invalid. Request a new link from researcher sign-in.');
+  const { error } = await backendClient().auth.resetPassword({ token, newPassword });
+  if (error) throw new Error('This password link has expired or could not be used. Request a new link from researcher sign-in.');
 }

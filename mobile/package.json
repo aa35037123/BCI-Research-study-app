@@ -13,7 +13,7 @@
     "test:e2e": "playwright test",
     "build": "node scripts/build-amplify.mjs",
     "build:amplify": "adapter-nodejs build --entrypoint server/api.mjs --route /api --static-dir dist",
-    "test:server": "node server/csv.test.mjs && node server/survey.test.mjs && node server/archives.test.mjs && node server/api.test.mjs"
+    "test:server": "node server/csv.test.mjs && node server/survey.test.mjs && node server/archives.test.mjs && node server/api.test.mjs && node server/research.test.mjs"
   },
   "dependencies": {
     "@aws-amplifygen3/backend-client-js": "^1.0.0",

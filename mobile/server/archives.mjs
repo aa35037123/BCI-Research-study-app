@@ -7,7 +7,7 @@ export const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
 export const experimentDays = JSON.parse(readFileSync(new URL('../shared/experiment-days.json', import.meta.url), 'utf8'));
 export function validateArchiveDetails(body) {
   const { day, original_name, size } = body;
-  if (!experimentDays.some(d => d.key === day)) throw new StudyError('Choose Offline Day 1, Online Day 1, or Online Day 2.');
+  if (!experimentDays.some(d => d.key === day)) throw new StudyError('Choose one of the scheduled offline or online experiment sessions.');
   if (typeof original_name !== 'string' || original_name.length > 160 || /[\x00-\x1f\x7f/\\]/u.test(original_name) || !original_name.toLowerCase().endsWith('.zip')) throw new StudyError('Choose a ZIP filename without a path, up to 160 characters.');
   if (!Number.isSafeInteger(size) || size < 22 || size > MAX_ARCHIVE_BYTES) throw new StudyError('ZIP files must be non-empty and at most 1 GB.');
   return { day, original_name, size };

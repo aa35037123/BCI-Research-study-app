@@ -1,7 +1,7 @@
 // Explicitly authorized disposable preview users; cleanup touches only this run's rows/objects.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
@@ -18,6 +18,7 @@ const cli = (...args) => JSON.parse(execFileSync('/home/aa35037123/.local/bin/aw
 assert.equal(cli('sts', 'get-caller-identity').Account, '336064787891');
 const info = cli('amplifygen3', 'backend', 'info', '--app', 'motor-study-amplify-preview', '--env', 'preview');
 const site = cli('amplifygen3', 'env', 'get', '--app', 'motor-study-amplify-preview', '--env', 'preview').Url;
+const schedule = JSON.parse(readFileSync(new URL('../shared/experiment-days.json', import.meta.url), 'utf8'));
 const Bucket = 'motor-study-zips-336064787891-us-east-2-an';
 process.env.AWS_REGION = 'us-east-2';
 const credentials = fromIni({ profile: 'motor-study-demo' });
@@ -69,7 +70,7 @@ try {
   await start(a, 'all_days', small, 'demo.zip', 400);
   await start(a, 'offline_day1', small, 'demo.csv', 400);
   await api(a, '/api/me/experiment-archives/', { day: 'offline_day1', original_name: 'demo.zip', size: 1073741825 }, 400);
-  assert.ok((await a.client.rpc('study_dashboard_v3', { p_owner: b.id })).error);
+  assert.ok((await a.client.rpc('study_dashboard_v4', { p_owner: b.id })).error);
   assert.ok((await a.client.rpc('study_begin_archive', { p_owner: b.id, p_body: {} })).error);
   assert.ok((await a.client.from('study_experiment_archives').insert({ owner_id: a.id })).error);
   console.log('PASS: authentication, consent, day/type/size validation, service-only actions and browser write denial.');
@@ -81,8 +82,8 @@ try {
   await page.getByRole('tab', { name: 'My results', exact: true }).click();
   const bar = page.getByRole('progressbar', { name: 'Experiment upload completion', exact: true });
   await expect(bar).toHaveAttribute('aria-valuenow', '0');
-  await page.getByRole('button', { name: 'Upload ZIP for Offline Day 1', exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Offline Day 1', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Upload ZIP for Offline session 1', exact: true }).click();
+  await expect(page.getByText('10/19 Mon · 10:00–12:00 · Central Time (CT)', { exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose ZIP file', exact: true }).click();
@@ -93,12 +94,13 @@ try {
   await expect(page.getByRole('progressbar', { name: 'ZIP transfer', exact: true })).toBeVisible();
   assert.equal((await confirmation).status(), 201, 'private ZIP finalization');
   await expect(bar).toHaveAttribute('aria-valuenow', '1', { timeout: 30000 });
-  await expect(page.getByText('1 of 3 experiment days uploaded', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 of 10 experiment sessions uploaded', { exact: true })).toBeVisible();
   await expect(page.getByText(/balanced accuracy/i)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Close dialog', exact: true })).toBeHidden();
-  await page.screenshot({ path: '/tmp/motor-zip-tracker-phone-1of3.png', fullPage: true });
+  await page.screenshot({ path: '/tmp/motor-zip-tracker-phone-1of10.png', fullPage: true });
   let dashboard = await api(a, '/api/me/');
   const receipt = dashboard.experiment_archives[0];
+  assert.deepEqual(dashboard.experiment_schedule, schedule);
   assert.equal(receipt.size, big.length); assert.equal(receipt.day, 'offline_day1');
   for (const key of ['object_key', 'object_version', 'owner_id', 'upload_session_id']) assert.equal(key in receipt, false);
   assert.equal(dashboard.tasks.find(t => t.code === 'upload').completed_at, null);
@@ -119,7 +121,7 @@ try {
   await page.reload(); await login(page, a);
   await page.getByRole('tab', { name: 'My results', exact: true }).click();
   await expect(bar).toHaveAttribute('aria-valuenow', '1');
-  console.log('PASS: real 52 MB phone-browser direct transfer, saved 1/3 progress, reload persistence, exact private download, researcher download and cross-participant isolation.');
+  console.log('PASS: real 52 MB phone-browser direct transfer, saved 1/10 progress, reload persistence, exact private download, researcher download and cross-participant isolation.');
 
   const cancelled = await start(a, 'online_day1', small); await transfer(cancelled, small);
   await api(a, `/api/me/experiment-archives/${cancelled.session_id}/`, undefined, 200, 'DELETE');
@@ -127,7 +129,7 @@ try {
   const incomplete = await start(a, 'online_day1', big); await finish(a, incomplete, 400);
   const malformed = await start(a, 'online_day1', Buffer.alloc(100, 65), 'renamed-file.zip'); await transfer(malformed, Buffer.alloc(100, 65)); await finish(a, malformed, 400);
   assert.equal((await api(a, '/api/me/')).experiment_archives.length, 1);
-  for (const [index, day] of ['online_day1', 'online_day2'].entries()) {
+  for (const [index, day] of schedule.filter(s => s.key !== 'offline_day1').map(s => s.key).entries()) {
     const upload = await start(a, day, small); await transfer(upload, small);
     const saved = await finish(a, upload); assert.equal(saved.archive.day, day);
     assert.equal((await finish(a, upload)).archive.id, saved.archive.id);
@@ -138,15 +140,18 @@ try {
     }
     await page.getByRole('button', { name: 'Refresh study data', exact: true }).click();
     await expect(bar).toHaveAttribute('aria-valuenow', String(index + 2));
+    const progress = await api(a, '/api/me/');
+    assert.equal(!!progress.tasks.find(t => t.code === 'upload').completed_at, index + 2 === schedule.length, 'upload task stays pending until every scheduled session is received');
+    if (index + 2 === 3) await expect(page.getByText('30%', { exact: true })).toBeVisible();
   }
-  dashboard = await api(a, '/api/me/'); assert.equal(dashboard.experiment_archives.length, 3);
+  dashboard = await api(a, '/api/me/'); assert.equal(dashboard.experiment_archives.length, schedule.length);
   assert.ok(dashboard.tasks.find(t => t.code === 'upload').completed_at);
   await expect(page.getByText('100%', { exact: true })).toBeVisible();
-  await expect(page.getByText('All three experiment days are uploaded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('All 10 experiment sessions are uploaded.', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1100 });
-  await page.screenshot({ path: '/tmp/motor-zip-tracker-desktop-3of3.png', fullPage: true });
+  await page.screenshot({ path: '/tmp/motor-zip-tracker-desktop-10of10.png', fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  assert.equal((await api(researcher, '/api/research/')).participants.find(p => p.participant_id === a.participantId).experiment_archives.length, 3);
+  assert.equal((await api(researcher, '/api/research/')).participants.find(p => p.participant_id === a.participantId).experiment_archives.length, schedule.length);
   const pending = await start(b, 'offline_day1', small); await transfer(pending, small);
   await api(b, '/api/me/withdraw/', { confirm: true }); await finish(b, pending, 403);
   await start(b, 'online_day1', small, 'withdrawn.zip', 403);
@@ -158,7 +163,7 @@ try {
   const lifecycle = await s3.send(new GetBucketLifecycleConfigurationCommand({ Bucket }));
   assert.ok(lifecycle.Rules.some(rule => rule.Filter?.Prefix === 'staging/' && rule.Expiration?.Days === 1 && rule.NoncurrentVersionExpiration?.NoncurrentDays === 1));
   assert.deepEqual(errors, []);
-  console.log('PASS: cancellation/incomplete/malformed uploads leave no receipt or current downloadable file; temporary versions expire through lifecycle; progress advances 1→2→3 and completes only at 3; withdrawn completion denied; phone/desktop no runtime errors.');
+  console.log('PASS: cancellation/incomplete/malformed uploads leave no receipt or current downloadable file; temporary versions expire through lifecycle; progress advances 1→10 and completes only at 10; withdrawn completion denied; phone/desktop no runtime errors.');
 } finally {
   const failures = [];
   if (browser) { try { await browser.close(); } catch { failures.push('browser shutdown'); } }

@@ -4,6 +4,7 @@ import { chromium, expect } from '@playwright/test';
 
 const site = process.argv[2];
 if (!site || new URL(site).protocol !== 'https:') throw new Error('Pass the assigned preview HTTPS URL.');
+const schedule = JSON.parse(readFileSync(new URL('../shared/experiment-days.json', import.meta.url), 'utf8'));
 const login = JSON.parse(readFileSync(new URL('../showcase.public.json', import.meta.url), 'utf8'));
 const privateState = JSON.parse(readFileSync(new URL('../../.secrets/showcase-preview.json', import.meta.url), 'utf8'));
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/opt/google/chrome/chrome' });
@@ -31,7 +32,23 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByRole('tab', { name: 'My results', exact: true }).click();
     await expect(page.getByRole('progressbar', { name: 'Experiment upload completion' })).toBeVisible();
-    for (const name of ['Offline Day 1', 'Online Day 1', 'Online Day 2']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('progressbar', { name: 'Experiment upload completion' })).toHaveAttribute('aria-valuemax', String(schedule.length));
+    for (const session of schedule) await expect(page.getByRole('heading', { name: session.label, exact: true })).toHaveCount(1);
+    await expect(page.getByText('10/19 Mon · 10:00–12:00', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('10/26 Mon · 10:00–12:00', { exact: true })).toHaveCount(1);
+    await page.getByRole('radio', { name: 'Offline sessions', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /^Offline session/ })).toHaveCount(5);
+    await expect(page.getByRole('heading', { name: /^Online session/ })).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Online sessions', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /^Online session/ })).toHaveCount(5);
+    await page.getByRole('radio', { name: 'All sessions', exact: true }).click();
+    await page.getByRole('button', { name: 'Upload ZIP for Online session 5', exact: true }).click();
+    await expect(page.getByText('Selected session', { exact: true })).toBeVisible();
+    await expect(page.getByText('12/21 Mon · 10:00–12:00 · Central Time (CT)', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Change session', exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Experiment session', exact: true }).getByRole('radio')).toHaveCount(10);
+    await expect(page.getByRole('radio', { name: 'Online session 5', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await expect(page.getByText(/balanced accuracy/i)).toHaveCount(0);
     await page.screenshot({ path: `/tmp/motor-upload-tracker-${viewport.width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Community', exact: true }).click();
@@ -44,6 +61,6 @@ try {
     await expect(page.getByRole('heading', { name: 'Try the public demo', exact: true })).toBeVisible();
     assert.deepEqual(errors, []);
     await context.close();
-    console.log(`PASS: ${viewport.width}px public hint, autofill, real sign-in, three-day ZIP tracker, five pseudonymous result cards with survey progress, sign-out, and no runtime errors.`);
+    console.log(`PASS: ${viewport.width}px public hint, autofill, real sign-in, ten-session schedule, date/time display, filters and matching upload selection, five pseudonymous result cards with survey progress, sign-out, and no runtime errors.`);
   }
 } finally { await browser.close(); }

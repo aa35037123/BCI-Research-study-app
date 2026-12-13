@@ -82,12 +82,12 @@ export async function handle(req, res) {
       }
       if (path !== '/api/research/') throw new StudyError('Not found.', 404);
       const participants = checked(await service().from('study_participants').select('owner_id,participant_id,joined_at,consented_at,withdrawn_at,briefing_completed_at').order('participant_id'));
-      const records = await Promise.all(participants.map(p => service().rpc('study_dashboard_v3', { p_owner: p.owner_id }).then(checked)));
+      const records = await Promise.all(participants.map(p => service().rpc('study_dashboard_v4', { p_owner: p.owner_id }).then(checked)));
       res.end(JSON.stringify({ participants: records })); return;
     }
     if (who.researcher) throw new StudyError('Use the researcher desk for this login.', 403);
     if (path === '/api/me/' && req.method === 'GET') {
-      res.end(JSON.stringify(checked(await service().rpc('study_dashboard_v3', { p_owner: who.owner })))); return;
+      res.end(JSON.stringify(checked(await service().rpc('study_dashboard_v4', { p_owner: who.owner })))); return;
     }
     if (req.method !== 'POST') throw new StudyError('Not found.', 404);
     const body = await readBody(req);

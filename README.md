@@ -1,6 +1,6 @@
 # Research Study App
 
-A phone-friendly participant space for the thumb vs. pinkie BCI portfolio project. Participants complete a briefing and short survey, upload a synthetic experiment export, and view their own results alongside community summaries. Researchers use Django Admin to review study progress and private uploads.
+A phone-friendly participant space for the thumb vs. pinkie BCI portfolio project. Participants complete a briefing and short survey, upload a synthetic experiment export, and view their own results alongside community summaries. Researchers use the private Amplify dashboard (or Django Admin in local Django mode) to review survey responses, session progress and private uploads.
 
 **This is a portfolio demo with fictional participants and synthetic experiment values. It is not approved for collecting real research or health data. Do not import the original study participants or their results into this app.** The original BCI workflow and `results_v4/` remain in the separate `BCI-EEG-Classification` repository.
 
@@ -19,7 +19,7 @@ Research-study-app/
 
 [Phone layout preview](docs/screenshots/phone.png)
 
-For the deployed Amplify preview, see [the current integration guide](deploy/amplify/NATIVE.md). Its **My results** tab tracks three private experiment ZIP receipts (Offline Day 1, Online Day 1, Online Day 2), with direct ZIP uploads up to 1 GiB, an eight-question survey, and opt-in anonymous community cards. The Django setup and CSV workflow documented below remain available separately.
+For the deployed Amplify preview, see [the current integration guide](deploy/amplify/NATIVE.md). Its **My results** tab tracks ten scheduled experiment ZIP receipts (five offline and five online sessions, with fictional dates and times), with direct ZIP uploads up to 1 GiB, an eight-question survey, and opt-in anonymous community cards. The Django setup and CSV workflow documented below remain available separately.
 
 ## Repository inspection and fit
 
