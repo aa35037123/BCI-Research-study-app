@@ -4,6 +4,7 @@ import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import { StudyError, validateUpload } from './csv.mjs';
 import { validateSurvey } from './survey.mjs';
 import { archiveStorage } from './archive-storage.mjs';
+import { enrollParticipant } from './enrollment.mjs';
 
 let admin;
 function service() {
@@ -37,16 +38,59 @@ async function identity(req) {
   if (participant.data) return { owner: participant.data.owner_id, participantId: participant.data.participant_id, researcher: false };
   throw new StudyError('This login has not been enrolled in the fictional study.', 403);
 }
-async function readBody(req) {
+async function readBody(req, limit = 13 * 1024 * 1024) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 13 * 1024 * 1024) throw new StudyError('The upload is too large.', 413);
+    if (size > limit) throw new StudyError('The request is too large.', 413);
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw new StudyError('Send a valid JSON submission.'); }
+}
+async function participantAuth(req, res, reset) {
+  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new StudyError('Send a JSON request.', 415);
+  let callback;
+  if (reset) {
+    try { callback = new URL('/?auth=participant-reset', req.headers.origin); }
+    catch { throw new StudyError('Request the link from the study sign-in page.', 400); }
+    if (callback.protocol !== 'https:' && !(callback.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(callback.hostname))) {
+      throw new StudyError('Request the link from the study sign-in page.', 400);
+    }
+  }
+  const body = await readBody(req, 4096);
+  const id = typeof body?.participant_id === 'string' ? body.participant_id.trim() : '';
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) throw new StudyError('Enter a valid participant username.', 400);
+  // Escape LIKE wildcards so usernames are matched literally, case-insensitively.
+  const pattern = id.replaceAll('_', '\\_');
+  const participant = checked(await service().from('study_participants').select('owner_id').ilike('participant_id', pattern).maybeSingle());
+  const login = participant && checked(await service().from('study_participant_login_emails').select('email').eq('owner_id', participant.owner_id).maybeSingle());
+  const backend = process.env.AMPLIFY_BACKEND_URL;
+  const key = process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;
+  if (reset) {
+    if (login) {
+      // Amplify validates the callback against its trusted frontend origins.
+      const auth = createClient(backend, key, { auth: { authMode: 'token', sessionStore: 'memory' } }).auth;
+      const { error } = await auth.requestPasswordReset({ email: login.email, redirectTo: callback.href });
+      if (error && error.status !== 429) console.error('Participant access-code email request failed', { code: error.code });
+    }
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (typeof body.password !== 'string' || !body.password || body.password.length > 256) throw new StudyError('Your sign-in details are incorrect.', 401);
+  const upstream = await fetch(new URL('/auth/sign-in/email', backend), {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+    headers: { apikey: key, 'Content-Type': 'application/json', Origin: new URL(backend).origin, 'X-AmplifyGen3-Session': '' },
+    body: JSON.stringify({ email: login?.email ?? `${id.toLowerCase()}@participants.invalid`, password: body.password }),
+  });
+  if (!upstream.ok) throw new StudyError(upstream.status === 429 ? 'Too many attempts. Try again shortly.' : 'Your sign-in details are incorrect.', upstream.status === 429 ? 429 : upstream.status >= 500 ? 503 : 401);
+  const result = await upstream.json();
+  const session = upstream.headers.get('X-AmplifyGen3-Set-Session');
+  if (!participant || result.user?.id !== participant.owner_id || !session) throw new StudyError('Your sign-in details are incorrect.', 401);
+  res.setHeader('X-AmplifyGen3-Set-Session', session);
+  // The SDK uses the session header to retrieve the signed-in user's own session.
+  res.end(JSON.stringify({ user: { ...result.user, email: `${id.toLowerCase()}@participants.invalid` } }));
 }
 export async function handle(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -57,6 +101,10 @@ export async function handle(req, res) {
     const pathname = new URL(req.url, 'http://study.local').pathname;
     const path = pathname.endsWith('/') ? pathname : pathname + '/';
     if ((path === '/api/health/' || path === '/') && req.method === 'GET') { res.end(JSON.stringify({ status: 'ok', mode: 'synthetic-demo' })); return; }
+    if (req.method === 'POST' && (path === '/api/auth/participant-login/' || path === '/api/auth/participant-reset/')) {
+      await participantAuth(req, res, path === '/api/auth/participant-reset/');
+      return;
+    }
     const who = await identity(req);
     const archives = /^\/api\/(me|research)\/experiment-archives\/([0-9a-f-]{36})(?:\/(complete))?\/$/.exec(path);
     if (archives) {
@@ -71,6 +119,10 @@ export async function handle(req, res) {
     }
     if (path.startsWith('/api/research/')) {
       if (!who.researcher) throw new StudyError('Researcher access is required.', 403);
+      if (path === '/api/research/participants/' && req.method === 'POST') {
+        res.end(JSON.stringify(await enrollParticipant(service(), await readBody(req, 4096), checked)));
+        return;
+      }
       if (req.method !== 'GET') throw new StudyError('Method not allowed.', 405);
       const download = /^\/api\/research\/uploads\/([0-9a-f-]{36})\/$/.exec(path);
       if (download) {

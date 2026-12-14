@@ -8,7 +8,23 @@ export function backendClient() {
   const key = process.env.EXPO_PUBLIC_AMPLIFY_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error('This build is missing its Amplify backend configuration.');
   // Sessions leave memory when this page closes. No privileged credentials enter this module.
-  return client ??= createClient(url, key, { auth: { authMode: 'token', sessionStore: 'memory' } });
+  return client ??= createClient(url, key, {
+    auth: { authMode: 'token', sessionStore: 'memory' },
+    global: { fetch: async (input, init) => {
+      const target = new URL(input instanceof Request ? input.url : input.toString());
+      if (target.origin === new URL(url).origin && target.pathname === '/auth/sign-in/email' && (init?.method ?? (input instanceof Request ? input.method : 'GET')) === 'POST') {
+        const payload = typeof init?.body === 'string' ? init.body : input instanceof Request ? await input.clone().text() : '';
+        const { email, password } = payload ? JSON.parse(payload) : {};
+        const alias = typeof email === 'string' && /^([a-z0-9][a-z0-9_-]{0,63})@participant-login\.invalid$/.exec(email);
+        if (alias) return fetch('/api/auth/participant-login/', {
+          method: 'POST', signal: init?.signal, cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ participant_id: alias[1], password }),
+        });
+      }
+      return fetch(input, init);
+    } },
+  });
 }
 export async function amplifyRequest<T>(path: string, marker?: string, body?: object | FormData, method = body ? 'POST' : 'GET'): Promise<T> {
   const backend = backendClient();
@@ -16,8 +32,9 @@ export async function amplifyRequest<T>(path: string, marker?: string, body?: ob
     const input = body as { participant_id: string; access_code: string; expected_role?: string };
     const id = input.participant_id.trim();
     let email: string;
-    if (input.expected_role === 'researcher' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id) && id.length <= 254) email = id.toLowerCase();
-    else if (/^(DEMO|RESEARCH)-[A-Z0-9-]{1,40}$/i.test(id)) email = `${id.toLowerCase()}@participants.invalid`;
+    if (input.expected_role !== 'researcher' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) email = `${id.toLowerCase()}@participant-login.invalid`;
+    else if (input.expected_role === 'researcher' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id) && id.length <= 254) email = id.toLowerCase();
+    else if (input.expected_role === 'researcher' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) email = `${id.toLowerCase()}@participants.invalid`;
     else throw new ApiError('Your sign-in details are incorrect.', 401);
     loginMarker = undefined;
     const { data, error } = await backend.auth.signIn.email({ email, password: input.access_code });
@@ -25,6 +42,7 @@ export async function amplifyRequest<T>(path: string, marker?: string, body?: ob
     const researcher = await backend.from('study_researchers').select('owner_id').maybeSingle();
     if (researcher.error) { await backend.auth.signOut(); throw new ApiError('Study enrollment could not be checked. Please try again.', 503); }
     if (input.expected_role === 'researcher' && !researcher.data) { await backend.auth.signOut(); throw new ApiError('This account does not have researcher access.', 403); }
+    if (input.expected_role !== 'researcher' && researcher.data) { await backend.auth.signOut(); throw new ApiError('Use researcher sign-in for this account.', 403); }
     loginMarker = `${data.session.user.id}:${Date.now()}`;
     return { token: loginMarker, role: researcher.data ? 'researcher' : 'participant' } as T;
   }
@@ -110,8 +128,17 @@ export async function requestResearcherPasswordReset(email: string) {
   const { error } = await backendClient().auth.requestPasswordReset({ email: address, redirectTo: window.location.origin + '/?auth=reset' });
   if (error) throw new Error('The password link could not be requested. Please try again shortly.');
 }
-export async function resetResearcherPassword(token: string, newPassword: string) {
-  if (!token || token.length > 4096) throw new Error('This password link is invalid. Request a new link from researcher sign-in.');
+export async function requestParticipantAccessCode(participantId: string) {
+  const participant_id = participantId.trim().toUpperCase();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(participant_id)) throw new Error('Enter your participant username to request an access-code link.');
+  const result = await fetch('/api/auth/participant-reset/', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ participant_id }), cache: 'no-store',
+  });
+  if (!result.ok) throw new Error('The access-code link could not be requested. Please try again shortly.');
+}
+export async function resetStudyPassword(token: string, newPassword: string) {
+  if (!token || token.length > 4096) throw new Error('This link is invalid. Request a new link from sign-in.');
   const { error } = await backendClient().auth.resetPassword({ token, newPassword });
-  if (error) throw new Error('This password link has expired or could not be used. Request a new link from researcher sign-in.');
+  if (error) throw new Error('This link has expired or could not be used. Request a new link from sign-in.');
 }

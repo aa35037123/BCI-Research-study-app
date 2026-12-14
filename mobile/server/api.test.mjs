@@ -19,5 +19,14 @@ test('HTTP server supports hosting-normalized routes and denies anonymous study 
       assert.equal(response.headers.get('cache-control'), 'private, no-store');
       assert.deepEqual(await response.json(), { detail: 'Please sign in again.' });
     }
+    for (const path of ['/api/auth/participant-login', '/api/auth/participant-reset']) {
+      const response = await fetch(origin + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify({ participant_id: 'invalid@username', password: 'irrelevant' }),
+      });
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get('x-amplifygen3-set-session'), null);
+    }
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

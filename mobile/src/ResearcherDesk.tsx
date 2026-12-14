@@ -4,6 +4,7 @@ import { Dashboard, request } from './api';
 import { EXPERIMENT_DAYS, sessionSchedule } from './experiments';
 import { SURVEY_QUESTIONS } from './survey';
 import { surveyCsv } from '../shared/research-export.mjs';
+import { requestParticipantAccessCode } from './amplify';
 
 const C = { ink: '#24223C', muted: '#716E83', purple: '#6450B4', pale: '#EEEAF9', bg: '#F7F6FA', line: '#E7E4EE', green: '#28705D', greenPale: '#EAF4EF' };
 const date = (value?: string) => value ? new Date(value).toLocaleDateString() : 'Not submitted';
@@ -20,6 +21,10 @@ export function ResearcherDesk({ token, onLogout, sessionError }: { token: strin
   const [filter, setFilter] = useState<'all' | 'survey' | 'uploads' | 'withdrawn'>('all');
   const [selectedId, setSelectedId] = useState<string>();
   const [downloading, setDownloading] = useState<string>();
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollmentMessage, setEnrollmentMessage] = useState('');
   const generation = useRef(0);
   const load = useCallback(async () => {
     const current = ++generation.current;
@@ -34,6 +39,24 @@ export function ResearcherDesk({ token, onLogout, sessionError }: { token: strin
   const visible = records.filter(p => p.participant_id.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'all' || filter === 'survey' && !completeSurvey(p) || filter === 'uploads' && (p.experiment_archives?.length || 0) < (p.experiment_schedule || EXPERIMENT_DAYS).length || filter === 'withdrawn' && p.status === 'withdrawn'));
   const selected = visible.find(p => p.participant_id === selectedId) || visible[0];
   const schedule = selected?.experiment_schedule || EXPERIMENT_DAYS;
+  async function addParticipant() {
+    setEnrolling(true); setError(''); setEnrollmentMessage('');
+    try {
+      const result = await request<{ username: string }>('/api/research/participants/', token, { username, email });
+      setUsername(result.username);
+      await load();
+      setEnrollmentMessage('Participant enrolled. Choose Send setup email to let them set their access code.');
+    } catch (e) { setError((e as Error).message); }
+    finally { setEnrolling(false); }
+  }
+  async function sendSetupEmail() {
+    setEnrolling(true); setError(''); setEnrollmentMessage('');
+    try {
+      await requestParticipantAccessCode(username);
+      setEnrollmentMessage('Setup requested. If this username has an enrolled email, Amplify will send its Reset your password message.');
+    } catch (e) { setError((e as Error).message); }
+    finally { setEnrolling(false); }
+  }
   async function download(id: string, name: string) {
     const current = generation.current;
     setDownloading(id); setError('');
@@ -52,7 +75,18 @@ export function ResearcherDesk({ token, onLogout, sessionError }: { token: strin
   }
   return <ScrollView contentContainerStyle={[s.page, width < 700 && { padding: 20 }]}>
     <View style={[s.row, { flexWrap: 'wrap' }]}><View style={{ flex: 1, minWidth: 210, gap: 8 }}><Text style={s.eyebrow}>MOTORSTUDY · PRIVATE RESEARCHER SPACE</Text><Text accessibilityRole="header" style={s.heading}>Researcher dashboard</Text><Text style={s.body}>Review participant submissions and download private study files.</Text></View><Action title="Sign out" onPress={onLogout} /></View>
-    <View style={s.notice}><Text style={s.body}>Fictional showcase data · Read-only researcher access. Participant passwords are never displayed here.</Text></View>
+    <View style={s.notice}><Text style={s.body}>Fictional showcase data · Participant access codes are chosen privately by each participant.</Text></View>
+    <View style={s.card}>
+      <Text accessibilityRole="header" style={s.section}>Add participant</Text>
+      <Text style={s.body}>Create a login or link an existing Auth account to this study.</Text>
+      <TextInput accessibilityLabel="Participant username" placeholder="Participant username, e.g. weichehsu" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} editable={!enrolling} maxLength={64} style={s.input} />
+      <TextInput accessibilityLabel="Participant delivery email" placeholder="Delivery email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" editable={!enrolling} maxLength={254} style={s.input} />
+      <View style={[s.row, { flexWrap: 'wrap' }]}>
+        <Action title="Add or link participant" onPress={() => { void addParticipant(); }} disabled={enrolling || !username.trim() || !email.trim()} />
+        <Action title="Send setup email" onPress={() => { void sendSetupEmail(); }} disabled={enrolling || !username.trim()} />
+      </View>
+      {enrollmentMessage ? <Text accessibilityLiveRegion="polite" style={s.body}>{enrollmentMessage}</Text> : null}
+    </View>
     <View style={[s.row, { flexWrap: 'wrap' }]}>{[
       ['Participants', records.length], ['Surveys complete', records.filter(completeSurvey).length], ['ZIP files received', records.reduce((n, p) => n + (p.experiment_archives?.length || 0), 0)],
     ].map(([label, count]) => <View key={label} style={s.metric}><Text style={s.body}>{label}</Text><Text style={s.value}>{count}</Text></View>)}</View>

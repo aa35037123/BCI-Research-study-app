@@ -164,6 +164,35 @@ Validation passed TypeScript, all 11 server/export tests, local and hosted build
 
 ## Console source upload
 
+### Participant access-code setup
+
+Participant usernames may contain 1–64 letters, numbers, underscores or hyphens,
+starting with a letter or number. For example, `weichehsu` is valid. Matching is
+case-insensitive. Role comes from operator-managed membership in
+`study_participants` or `study_researchers`, independently of username spelling.
+Existing `DEMO-` and `RESEARCH-` logins remain supported.
+
+For an invited **fictional test participant**, create the Amplify Auth user on the
+environment's active backend branch using their real delivery email and an
+unshared, randomly generated initial password. Use the returned Auth user ID
+to enroll them and record the private delivery address in one transaction:
+
+```sql
+begin;
+insert into public.study_participants (owner_id, participant_id)
+values ('<auth-user-id>', 'DEMO-101');
+insert into public.study_participant_login_emails (owner_id, email)
+values ('<auth-user-id>', '<lowercase auth email>');
+commit;
+```
+
+Send the participant their assigned ID and the environment's sign-in URL.
+They can enter their ID and choose **Set or reset access code**. Amplify sends
+its built-in **Reset your password** email, which opens the participant
+access-code screen. They then sign in using the assigned ID and the code
+they chose. The login email is operator-managed and is never shown on
+study records or the community board. Existing demo aliases remain valid.
+
 From the repository root:
 
 ```bash

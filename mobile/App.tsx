@@ -10,7 +10,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { AMPLIFY_MODE, API_URL, ApiError, Community, Dashboard, ExperimentDay, request, Task } from './src/api';
 import { ExperimentTracker } from './src/ExperimentTracker';
 import { EXPERIMENT_DAYS, sessionSchedule } from './src/experiments';
-import { uploadExperimentZip, requestResearcherPasswordReset } from './src/amplify';
+import { uploadExperimentZip, requestParticipantAccessCode, requestResearcherPasswordReset } from './src/amplify';
 import { ResearcherPasswordSetup } from './src/ResearcherPasswordSetup';
 import { ResearcherDesk } from './src/ResearcherDesk';
 import { CommunityBoard } from './src/CommunityBoard';
@@ -57,7 +57,7 @@ function Notice({ message, error = false, onDismiss }: { message: string; error?
 function Login({ onLogin, initialMessage }: { onLogin: (token: string, role?: string) => void; initialMessage: string }) {
   const { width } = useWindowDimensions();
   const [researcherLogin, setResearcherLogin] = useState(false);
-  const [resetFlow, setResetFlow] = useState(() => AMPLIFY_MODE && typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('auth') === 'reset');
+  const [resetFlow, setResetFlow] = useState(() => AMPLIFY_MODE && typeof window !== 'undefined' ? new URL(window.location.href).searchParams.get('auth') : null);
   const [resetSent, setResetSent] = useState(false);
   const [id, setId] = useState('');
   const [code, setCode] = useState('');
@@ -74,12 +74,15 @@ function Login({ onLogin, initialMessage }: { onLogin: (token: string, role?: st
   }
   async function requestPasswordLink() {
     setBusy(true); setError(''); setResetSent(false);
-    try { await requestResearcherPasswordReset(id); setResetSent(true); }
+    try { await (researcherLogin ? requestResearcherPasswordReset(id) : requestParticipantAccessCode(id)); setResetSent(true); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
   function switchLogin() { setResearcherLogin(!researcherLogin); setId(''); setCode(''); setError(''); setResetSent(false); }
-  if (resetFlow) return <ResearcherPasswordSetup onBack={() => { setResetFlow(false); setResearcherLogin(true); setCode(''); setError(''); }} />;
+  if (resetFlow === 'reset' || resetFlow === 'participant-reset') {
+    const participant = resetFlow === 'participant-reset';
+    return <ResearcherPasswordSetup participant={participant} onBack={() => { setResetFlow(null); setResearcherLogin(!participant); setCode(''); setError(''); }} />;
+  }
   return <ScrollView contentContainerStyle={[s.loginPage, width < 800 && { padding: 24 }]} keyboardShouldPersistTaps="handled">
     <View style={{ width: '100%', maxWidth: 1100 }}><Brand /><View style={[s.loginLayout, width < 800 && { flexDirection: 'column', gap: 32 }]}>
       <View style={{ flex: 1, gap: 22 }}><Text style={s.eyebrow}>MOTOR IMAGERY · RESEARCH COMPANION</Text><Text accessibilityRole="header" style={[s.loginHeading, width < 800 && { fontSize: 40 }]}>Small steps.{'\n'}Shared progress.</Text><Text style={[s.body, { maxWidth: 420, fontSize: 17, lineHeight: 27 }]}>Your space to take part, reflect, and see how your contribution fits into the bigger picture.</Text>
@@ -100,6 +103,7 @@ function Login({ onLogin, initialMessage }: { onLogin: (token: string, role?: st
           <Pressable accessibilityRole="button" accessibilityLabel={researcherLogin ? (visible ? 'Hide password' : 'Show password') : (visible ? 'Hide access code' : 'Show access code')} onPress={() => setVisible(!visible)} style={s.iconButton}><Icon name={visible ? 'eye-off' : 'eye'} color={C.muted} /></Pressable></View>
         <Button title={researcherLogin ? 'Open researcher dashboard' : 'Enter my study space'} icon="arrow-right" onPress={login} loading={busy} disabled={websitePreview} />
         {researcherLogin && <><Button title="Set or reset password" secondary disabled={busy} onPress={() => { void requestPasswordLink(); }} />{resetSent && <Text accessibilityLiveRegion="polite" style={s.body}>If this email is enrolled, a password-setup link has been sent. Check your inbox and spam folder.</Text>}<Text style={s.caption}>Creating an account or choosing this sign-in form does not grant researcher permissions.</Text></>}
+        {AMPLIFY_MODE && !researcherLogin && !websitePreview && <><Button title="Set or reset access code" secondary disabled={busy} onPress={() => { void requestPasswordLink(); }} />{resetSent && <Text accessibilityLiveRegion="polite" style={s.body}>If your Participant ID has an enrolled email, check your inbox for an access-code link.</Text>}</>}
         {AMPLIFY_MODE && <Button title={researcherLogin ? 'Participant sign in' : 'Researcher sign in'} secondary disabled={busy} onPress={switchLogin} />}
         <View style={[s.infoLine, { marginTop: 24 }]}><Icon name="lock" size={16} color={C.muted} /><Text style={[s.caption, { flex: 1 }]}>{researcherLogin ? 'Private account · Researcher permissions verified on every request.' : 'No real name, email, or phone number needed.'}</Text></View>
         <View style={s.divider} /><Text style={s.caption}>{researcherLogin ? 'Use your enrolled researcher email and password. Choose Set or reset password to request a link. Researcher access is granted privately by the organizer.' : websitePreview ? 'Your access code will be provided once the demo study server is ready.' : showcaseLogin ? 'Choose Use demo login, then Enter my study space. Other participant and researcher credentials are provided privately.' : AMPLIFY_MODE ? 'Use the private credentials provided by the demo organizer. Researchers use their RESEARCH ID in the same form.' : 'First time here? Run the demo seed command and use one of its generated access codes.'}</Text>
